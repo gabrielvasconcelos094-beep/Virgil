@@ -34,6 +34,7 @@ include(":engine:translation")
 include(":engine:analysis")
 include(":engine:srs")
 include(":engine:speech")
+include(":engine:dictionary")
 
 // Funcionalidades (uma por área de navegação)
 include(":feature:library")
