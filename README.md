@@ -24,6 +24,7 @@ Livros em português também podem ser lidos.
 | 0.2 | Pronúncia, IPA, modos Frase/Parágrafo, velocidade da tradução, CEFR calibrado | ✅ ([relatório](docs/entrega-0.2.md)) |
 | 0.3 | Importação de dicionários do Kindle (MOBI), consulta instantânea e offline | ✅ ([relatório](docs/entrega-0.3.md)) |
 | 0.4 | Dicionários EPUB, imagens nos verbetes e interface refinada | ✅ ([relatório](docs/entrega-0.4.md)) |
+| 0.5 | Modos Página, Frase, Parágrafo e Rolagem; marcas "não sei"; tradução no texto em 4 estilos | ✅ ([relatório](docs/entrega-0.5.md)) |
 
 O que já funciona de verdade nesta versão:
 
@@ -63,7 +64,7 @@ O que já funciona de verdade nesta versão:
 
 ## Instalação
 
-1. Baixe o APK (`dist/Virgil-0.4.0.apk`, ou `app/build/outputs/apk/release/app-release.apk` após
+1. Baixe o APK (`dist/Virgil-0.5.0.apk`, ou `app/build/outputs/apk/release/app-release.apk` após
    compilar) para o celular Android (9 ou superior, ARM64).
 2. Abra o arquivo e permita "instalar apps desta fonte" quando o Android pedir.
 3. Abra o Virgil. Em **Configurações → Tradução**, baixe o modelo recomendado para o seu aparelho
@@ -107,6 +108,7 @@ Detalhes e justificativas em [docs/entrega.md](docs/entrega.md).
 ## Documentação
 
 - [Relatório da versão 0.3](docs/entrega-0.3.md) — dicionários do Kindle importáveis ([ADR-0008](docs/adr/0008-dicionarios-kindle.md))
+- [Relatório da versão 0.5](docs/entrega-0.5.md) — modos de leitura, marcas e tradução no texto ([ADR-0009](docs/adr/0009-modo-pagina.md))
 - [Relatório da versão 0.4](docs/entrega-0.4.md) — EPUB, imagens nos verbetes e refinamento da interface
 - [Relatório da versão 0.2](docs/entrega-0.2.md) — pronúncia, IPA, modos de estudo, latência, CEFR
 - [Relatório de entrega 0.1](docs/entrega.md) — o que foi feito, verificado e o que falta

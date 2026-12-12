@@ -78,3 +78,24 @@ Geradas pelos testes Roborazzi (`./gradlew test`) a partir das telas reais com d
 
 Pendência de polimento: o `Slider` padrão do Material 3 tem trilho espesso demais para a linguagem do
 Virgil; será substituído por um trilho fino personalizado.
+
+## 0.5: marcas de palavra e tradução no texto
+
+Tokens novos em `VirgilColors` (contraste medido por cálculo sobre o fundo de leitura misturado com o preenchimento, texto de leitura por cima; não é medição em aparelho):
+
+| Token | Uso | Claro | Escuro | Contraste do texto sobre ele |
+|---|---|---|---|---|
+| `markMeaning` | palavra marcada como "não sei o significado" (mel) | `0x66E2B84C` | `0x59D8B24A` | 10,1:1 claro · 5,6:1 escuro |
+| `markPronunciation` | "não sei a pronúncia" (sálvia, mais sublinhado) | `0x4D84917A` | `0x7371836D` | 9,3:1 claro · 6,5:1 escuro |
+| `translationWordTint` | palavra tocada nos estilos Balão e Destaque | alfa 0,16 | alfa 0,20 | 6,71:1 claro · 4,94:1 escuro |
+
+O alfa escuro do `translationWordTint` era 0,26 e dava 4,32:1; baixado para 0,20 para passar de 4,5:1. O balão da tradução reutiliza `primary`/`onPrimary`.
+
+Os quatro estilos da tradução da palavra tocada (Balão, Destaque, Sublinhado, Substituir) e as marcas aparecem no leitor de rolagem, no de páginas e nos modos Frase/Parágrafo.
+
+Capturas 0.5 (geradas pelos testes Roborazzi): [marca de pronúncia](capturas/leitor-marca-pronuncia.png) ·
+[frase](capturas/modo-frase-claro.png) · [frase com palavra](capturas/modo-frase-palavra-claro.png) · [frase escuro](capturas/modo-frase-palavra-escuro.png) ·
+[parágrafo](capturas/modo-paragrafo.png) · estilos [balão](capturas/traducao-estilo-popover-claro.png), [destaque](capturas/traducao-estilo-highlight-claro.png),
+[sublinhado](capturas/traducao-estilo-underline-claro.png), [substituir](capturas/traducao-estilo-replace-claro.png) ·
+[configurações](capturas/configuracoes-traducao-claro.png) · [página](capturas/pagina-livro-claro.png), [página escura](capturas/pagina-livro-escuro.png),
+[página com consulta](capturas/pagina-consulta.png), [continuação de parágrafo](capturas/pagina-continuacao.png)
