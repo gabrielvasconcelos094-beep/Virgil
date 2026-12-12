@@ -1,0 +1,120 @@
+{
+ "gemma": {
+  "acertos_lote": 6,
+  "acertos_palavra": 7,
+  "total": 12,
+  "s_lote_total": 67.0,
+  "s_palavras_total": 137.0,
+  "palavras": 65,
+  "rows": [
+   {
+    "word": "allé",
+    "palavras": 6,
+    "lote": "Hier => ontem\nsuis => fui\nallé => ido\nmarché => mercado\navec => com\nsœur => irmã",
+    "ok_lote": false,
+    "ok_palavra": true,
+    "s_lote": 3.99,
+    "s_palavras": 8.41
+   },
+   {
+    "word": "mangé",
+    "palavras": 6,
+    "lote": "Elle => Ela\nmangé => comei\ntoute => toda\ntarte => torta\navant => antes\ndîner => jantar",
+    "ok_lote": false,
+    "ok_palavra": true,
+    "s_lote": 4.43,
+    "s_palavras": 9.26
+   },
+   {
+    "word": "voulu",
+    "palavras": 6,
+    "lote": "Nós => nós\naurions => teríamos\nvoultu => querer\nrester => ficar\nmais => mais\nlongtemps => mais longo",
+    "ok_lote": false,
+    "ok_palavra": true,
+    "s_lote": 4.82,
+    "s_palavras": 12.03
+   },
+   {
+    "word": "steht ... auf",
+    "palavras": 6,
+    "lote": "steht => está\njeden => cada\nMorgen => manhã\nsechs => seis\nUhr => hora\nauf => de manhã",
+    "ok_lote": false,
+    "ok_palavra": null,
+    "s_lote": 7.26,
+    "s_palavras": 11.49
+   },
+   {
+    "word": "geschlafen",
+    "palavras": 5,
+    "lote": "Wir => Nós\nhaben => temos\ngestern => ontem\nlange => por muito tempo\ngeschlafen => dormimos",
+    "ok_lote": true,
+    "ok_palavra": true,
+    "s_lote": 4.5,
+    "s_palavras": 9.98
+   },
+   {
+    "word": "dijeron",
+    "palavras": 3,
+    "lote": "Ayer => ontem\ndijeron => disseram\noficina => escritório",
+    "ok_lote": true,
+    "ok_palavra": false,
+    "s_lote": 6.11,
+    "s_palavras": 6.17
+   },
+   {
+    "word": "dártelo",
+    "palavras": 4,
+    "lote": "Quero => quero\ndártelo => dártelo\nmañana => amanhã\npuedo => posso",
+    "ok_lote": true,
+    "ok_palavra": true,
+    "s_lote": 5.64,
+    "s_palavras": 14.41
+   },
+   {
+    "word": "andati",
+    "palavras": 7,
+    "lote": "Ieri => ontem\nsono => sou\nandati => foram\nmare => mar\ncon => com\ngli => os\namici => amigos",
+    "ok_lote": true,
+    "ok_palavra": false,
+    "s_lote": 5.69,
+    "s_palavras": 23.89
+   },
+   {
+    "word": "detto",
+    "palavras": 4,
+    "lote": "Não => Não\nl'ha => ele disse\ndetto => dito\nnessuno => ninguém",
+    "ok_lote": true,
+    "ok_palavra": true,
+    "s_lote": 10.21,
+    "s_palavras": 8.09
+   },
+   {
+    "word": "took off",
+    "palavras": 6,
+    "lote": "The => O\nplane => avião\ntook => pegou\noff => decolou\nhour => hora\nlate => atrasado",
+    "ok_lote": false,
+    "ok_palavra": null,
+    "s_lote": 5.45,
+    "s_palavras": 14.87
+   },
+   {
+    "word": "had been working",
+    "palavras": 7,
+    "lote": "Ela => Ela\nhad => tinha\nbeen => estava\nworking => trabalhando\nthere => lá\nfor => para\nyears => anos",
+    "ok_lote": false,
+    "ok_palavra": null,
+    "s_lote": 4.38,
+    "s_palavras": 10.79
+   },
+   {
+    "word": "laughing",
+    "palavras": 5,
+    "lote": "Eles => Eles\nwere => estavam\nlaughing => rindo\nthe => o\njoke => piada",
+    "ok_lote": true,
+    "ok_palavra": true,
+    "s_lote": 4.51,
+    "s_palavras": 7.65
+   }
+  ]
+ }
+}

@@ -150,6 +150,19 @@ fun ReaderRoute(
 
     val p = prefs ?: return
     ReaderWindowEffects(p.reading)
+    // Tradução à frente: acompanha a leitura e deixa no cache o bloco atual e os próximos; pausa com o cartão aberto.
+    val lookupOpen = state.lookup != null
+    LaunchedEffect(pretranslator, p.translateAhead, state.doc, state.language, lookupOpen) {
+        val pt = pretranslator ?: return@LaunchedEffect
+        val doc = state.doc; val language = state.language
+        if (!p.translateAhead || doc == null || language == null) { pt.stopFollowing(); return@LaunchedEffect }
+        while (true) {
+            val offset = vm.currentPosition()?.second ?: 0
+            pt.follow(bookId, state.chapterIndex, language, doc, doc.blocks.indexOfLast { it.start <= offset }.coerceAtLeast(0), paused = lookupOpen)
+            kotlinx.coroutines.delay(1_500)
+        }
+    }
+    DisposableEffect(pretranslator) { onDispose { pretranslator?.stopFollowing() } }
     ReaderScreen(
         state = state,
         reading = p.reading,
@@ -445,7 +458,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {
-                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm)
+                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm, prefs.translateAhead)
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
@@ -521,12 +534,13 @@ internal fun openVoiceInstall(context: android.content.Context) {
 
 /** "Traduzir o capítulo agora": deixa no cache a tradução de cada frase e palavra, para tocar só mostrar. */
 @Composable
-private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel) {
+private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel, ahead: Boolean) {
     val st by p.state.collectAsStateWithLifecycle()
     val doc = state.doc
     val language = state.language
     val mine = st.bookId == bookId && st.chapterIndex == state.chapterIndex
     SectionLabel("Tradução do capítulo")
+    SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; para quando você toca numa palavra", ahead) { vm.setTranslateAhead(it) }
     Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
             "Traduz de uma vez as frases e as palavras deste capítulo, a partir de onde você está. Depois, tocar numa palavra só mostra o resultado, sem esperar o modelo. Demora e usa bateria; funciona com o app aberto.",

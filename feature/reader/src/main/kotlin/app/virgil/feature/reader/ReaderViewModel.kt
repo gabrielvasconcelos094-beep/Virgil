@@ -293,6 +293,7 @@ class ReaderViewModel(
     fun setTheme(t: ThemeMode) = viewModelScope.launch { prefsRepo.update { setTheme(t) } }
     fun setWordSource(v: app.virgil.core.model.WordTranslationSource) = viewModelScope.launch { prefsRepo.update { setWordSource(v) } }
     fun setTranslationStyle(v: app.virgil.core.model.TranslationStyle) = viewModelScope.launch { prefsRepo.update { setTranslationStyle(v) } }
+    fun setTranslateAhead(v: Boolean) = viewModelScope.launch { prefsRepo.update { setTranslateAhead(v) } }
     fun setAutoSave(v: Boolean) = viewModelScope.launch { prefsRepo.update { setAutoSave(v) } }
 
     // ------------------------------------------------------------------ seleção

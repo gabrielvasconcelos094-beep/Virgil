@@ -75,4 +75,27 @@ class ChapterPretranslatorTest {
         assertThat(p.state.value.error).contains("modelo")
         assertThat(t.seen).isEmpty()
     }
+
+    private fun waitFor(c: () -> Boolean) { val end = System.currentTimeMillis() + 10_000; while (!c()) { check(System.currentTimeMillis() < end) { "tempo esgotado" }; Thread.sleep(10) } }
+
+    @Test fun janelaTraduzSoOBlocoAtualEOsSeguintes() {
+        val t = Fake(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.follow(1, 0, Language.EN_GB, doc, block = 1, paused = false, ahead = 0)      // só o bloco 1
+        waitFor { t.seen.any { it.text == "It was late." } }
+        Thread.sleep(100)
+        assertThat(t.seen.none { it.text == "Nobody came." || it.text == "Chapter One" }).isTrue()
+        val before = t.seen.size
+        p.follow(1, 0, Language.EN_GB, doc, block = 1, paused = false, ahead = 0)      // mesma posição: nada novo é disparado
+        Thread.sleep(100)
+        assertThat(t.seen.size).isEqualTo(before)
+        p.follow(1, 0, Language.EN_GB, doc, block = 3, paused = false, ahead = 3)      // leitor avançou
+        waitFor { t.seen.any { it.text == "Nobody came." } }
+    }
+
+    @Test fun cartaoAbertoPausaAJanela() {
+        val t = Fake(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.follow(1, 0, Language.EN_GB, doc, block = 0, paused = true)
+        Thread.sleep(150)
+        assertThat(t.seen).isEmpty()
+    }
 }

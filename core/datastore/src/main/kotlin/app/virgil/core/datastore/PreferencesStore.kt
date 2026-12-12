@@ -48,6 +48,7 @@ class PreferencesStore(context: Context) {
         val dailyReviewLimit = intPreferencesKey("daily_review_limit")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         val wordSource = stringPreferencesKey("word_translation_source")
+        val translateAhead = booleanPreferencesKey("translate_ahead")
         val speechAuto = booleanPreferencesKey("speech_auto_play")
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
@@ -91,6 +92,7 @@ class PreferencesStore(context: Context) {
                 translationStyle = p[K.translationStyle].toEnum(d.translationStyle),
                 autoTranslateUnits = p[K.autoTranslateUnits] ?: d.autoTranslateUnits,
                 wordSource = p[K.wordSource].toEnum(d.wordSource),
+                translateAhead = p[K.translateAhead] ?: d.translateAhead,
             )
         }
 
@@ -105,6 +107,7 @@ class PreferencesStore(context: Context) {
     suspend fun setReadingMode(value: app.virgil.core.model.ReadingMode) = store.edit { it[K.readingMode] = value.name }
     suspend fun setTranslationStyle(value: app.virgil.core.model.TranslationStyle) = store.edit { it[K.translationStyle] = value.name }
     suspend fun setAutoTranslateUnits(value: Boolean) = store.edit { it[K.autoTranslateUnits] = value }
+    suspend fun setTranslateAhead(v: Boolean) = store.edit { it[K.translateAhead] = v }
     suspend fun setWordSource(value: app.virgil.core.model.WordTranslationSource) = store.edit { it[K.wordSource] = value.name }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }

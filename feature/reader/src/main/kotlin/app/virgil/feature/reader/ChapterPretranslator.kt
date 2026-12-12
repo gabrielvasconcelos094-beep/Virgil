@@ -42,7 +42,7 @@ class ChapterPretranslator(private val translator: Translator, private val scope
     private var job: Job? = null
 
     /** Itens do capítulo na ordem de leitura, a partir de [fromBlock]: cada frase e depois suas palavras. */
-    internal data class Item(val request: TranslationRequest)
+    internal data class Item(val request: TranslationRequest, val blockIndex: Int = 0)
 
     internal fun plan(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int): List<Item> {
         val seg = TextSegmenter(language)
@@ -51,16 +51,16 @@ class ChapterPretranslator(private val translator: Translator, private val scope
             if (bi < fromBlock || b.type == BlockType.Image || b.type == BlockType.Separator || b.text.isBlank()) return@forEachIndexed
             if (b.type == BlockType.Heading) {
                 val t = b.text.trim()
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex))
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex), bi)
                 return@forEachIndexed
             }
             for (r in seg.sentences(b.text)) {
                 val sentence = b.text.substring(r.first, r.last + 1)
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex))
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex), bi)
                 for (w in seg.words(sentence)) {
                     val word = sentence.substring(w.first, w.last + 1)
                     if (word.count { it.isLetter() } < 3) continue
-                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex))
+                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex), bi)
                 }
             }
         }
@@ -91,6 +91,34 @@ class ChapterPretranslator(private val translator: Translator, private val scope
             _state.value = _state.value.copy(done = items.size, running = false, finished = true)
         }
     }
+
+    private var windowJob: Job? = null
+    private var windowKey: Triple<Long, Int, Int>? = null
+
+    /**
+     * Janela que acompanha a leitura: mantém traduzidos o bloco atual e os [ahead] seguintes (frases e palavras). Chamada
+     * toda vez que a posição muda, é barata se nada mudou; o que já está no cache do motor volta na hora. O cache é em
+     * disco (limitado pelo próprio motor), então não há o que "apagar" atrás da posição. [paused] (cartão de consulta
+     * aberto) cancela o trabalho em andamento para o toque não esperar na fila.
+     */
+    fun follow(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, block: Int, paused: Boolean, ahead: Int = 3) {
+        if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
+        val status = translator.status.value
+        if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return
+        val key = Triple(bookId, chapterIndex, block)
+        if (key == windowKey) return
+        windowJob?.cancel(); windowKey = key
+        val last = (block + ahead).coerceAtMost(doc.blocks.lastIndex)
+        val items = plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }
+        windowJob = scope.launch {
+            for (item in items) {
+                val r = translator.translate(item.request).first { it is TranslationEvent.Done || it is TranslationEvent.Failed }
+                if (r is TranslationEvent.Failed) return@launch
+            }
+        }
+    }
+
+    fun stopFollowing() { windowJob?.cancel(); windowKey = null }
 
     fun cancel() {
         job?.cancel()

@@ -77,6 +77,8 @@ data class AppPreferences(
     /** Modos frase/parágrafo: traduzir cada unidade com a IA automaticamente ao chegar nela. */
     val autoTranslateUnits: Boolean = true,
     val wordSource: WordTranslationSource = WordTranslationSource.Ai,
+    /** Mantém traduzidos os próximos parágrafos enquanto você lê, para tocar numa palavra só mostrar. */
+    val translateAhead: Boolean = true,
 )
 
 /**
