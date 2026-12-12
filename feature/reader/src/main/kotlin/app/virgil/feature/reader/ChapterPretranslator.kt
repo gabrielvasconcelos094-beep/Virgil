@@ -14,7 +14,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 data class PretranslationState(
@@ -51,16 +53,16 @@ class ChapterPretranslator(private val translator: Translator, private val scope
             if (bi < fromBlock || b.type == BlockType.Image || b.type == BlockType.Separator || b.text.isBlank()) return@forEachIndexed
             if (b.type == BlockType.Heading) {
                 val t = b.text.trim()
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex), bi)
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex, background = true), bi)
                 return@forEachIndexed
             }
             for (r in seg.sentences(b.text)) {
                 val sentence = b.text.substring(r.first, r.last + 1)
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex), bi)
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex, background = true), bi)
                 for (w in seg.words(sentence)) {
                     val word = sentence.substring(w.first, w.last + 1)
                     if (word.count { it.isLetter() } < 3) continue
-                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex), bi)
+                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex, background = true), bi)
                 }
             }
         }
@@ -78,17 +80,30 @@ class ChapterPretranslator(private val translator: Translator, private val scope
         val items = plan(bookId, chapterIndex, language, doc, fromBlock)
         _state.value = PretranslationState(bookId, chapterIndex, total = items.size, running = true)
         job = scope.launch {
-            var done = 0
-            for (item in items) {
-                val last = translator.translate(item.request).first { it is TranslationEvent.Done || it is TranslationEvent.Failed }
-                if (last is TranslationEvent.Failed) {
-                    _state.value = _state.value.copy(running = false, error = last.message)
-                    return@launch
+            try {
+                var done = 0
+                for (item in items) {
+                    var last: TranslationEvent? = null
+                    var tries = 0
+                    // Um toque do leitor interrompe o item em andamento (o fluxo fecha sem resultado): espera e tenta de novo.
+                    while (last == null && tries++ < 20) {
+                        last = translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
+                        if (last == null) delay(400)
+                    }
+                    if (last == null) { _state.value = _state.value.copy(running = false, error = "A tradução foi interrompida várias vezes. Tente de novo."); return@launch }
+                    if (last is TranslationEvent.Failed) {
+                        _state.value = _state.value.copy(running = false, error = last.message)
+                        return@launch
+                    }
+                    done++
+                    if (done % 3 == 0 || done == items.size) _state.value = _state.value.copy(done = done)
                 }
-                done++
-                if (done % 3 == 0 || done == items.size) _state.value = _state.value.copy(done = done)
+                _state.value = _state.value.copy(done = items.size, running = false, finished = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.value = _state.value.copy(running = false, error = e.message ?: "Falha ao traduzir o capítulo.")
             }
-            _state.value = _state.value.copy(done = items.size, running = false, finished = true)
         }
     }
 
@@ -102,6 +117,7 @@ class ChapterPretranslator(private val translator: Translator, private val scope
      * aberto) cancela o trabalho em andamento para o toque não esperar na fila.
      */
     fun follow(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, block: Int, paused: Boolean, ahead: Int = 3) {
+        if (!translator.prefersBackgroundWork) return
         if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return
@@ -111,9 +127,16 @@ class ChapterPretranslator(private val translator: Translator, private val scope
         val last = (block + ahead).coerceAtMost(doc.blocks.lastIndex)
         val items = plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }
         windowJob = scope.launch {
-            for (item in items) {
-                val r = translator.translate(item.request).first { it is TranslationEvent.Done || it is TranslationEvent.Failed }
-                if (r is TranslationEvent.Failed) return@launch
+            try {
+                for (item in items) {
+                    val r = translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
+                    // interrompido por um toque (r nulo) ou erro: libera a chave para a próxima checagem recomeçar do cache
+                    if (r == null || r is TranslationEvent.Failed) { windowKey = null; return@launch }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                windowKey = null
             }
         }
     }

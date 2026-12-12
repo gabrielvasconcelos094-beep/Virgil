@@ -98,4 +98,29 @@ class ChapterPretranslatorTest {
         Thread.sleep(150)
         assertThat(t.seen).isEmpty()
     }
+
+    /** Regressão do fechamento do app: um toque interrompe o item de fundo (o fluxo fecha sem resultado) e isso não pode derrubar nada. */
+    @Test fun itemInterrompidoPorUmToqueNaoDerrubaEEhRefeito() {
+        var calls = 0
+        val t = object : Translator {
+            override val status = MutableStateFlow<EngineStatus>(EngineStatus.Idle(app.virgil.engine.translation.ModelCatalog.TranslateGemma4B))
+            override fun translate(request: TranslationRequest) = flow {
+                if (calls++ == 0) return@flow                    // primeira tentativa: interrompida, sem Done
+                emit(TranslationEvent.Done("pt", false, 1))
+            }
+            override fun release() {}
+        }
+        val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.start(1, 0, Language.EN_GB, doc)
+        waitDone(p)
+        assertThat(p.state.value.finished).isTrue()
+        p.follow(1, 0, Language.EN_GB, doc, block = 1, paused = false)   // a janela também sobrevive a fluxos vazios
+        Thread.sleep(100)
+    }
+
+    @Test fun pedidosDeFundoSaoMarcadosComoFundo() {
+        val t = Fake(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.start(1, 0, Language.EN_GB, doc); waitDone(p)
+        assertThat(t.seen.all { it.background }).isTrue()
+    }
 }

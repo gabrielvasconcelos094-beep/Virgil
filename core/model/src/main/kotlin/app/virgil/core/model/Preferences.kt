@@ -1,5 +1,11 @@
 package app.virgil.core.model
 
+/** Quem traduz: a IA do aparelho (llama.cpp) ou o tradutor offline do Google ML Kit. */
+enum class TranslationEngineKind(val labelPt: String, val hintPt: String) {
+    Llm("IA do aparelho", "TranslateGemma / Hy-MT2. Entende o contexto da palavra; mais lenta."),
+    MlKit("Google ML Kit", "Tradutor offline do Google: muito rápido. Para palavras, deduz a forma no contexto traduzindo o começo da frase. Os modelos de idioma vêm do Google."),
+}
+
 /** Aparência do app e do leitor. [dark] nulo = segue o sistema. */
 enum class ThemeMode(val labelPt: String, val dark: Boolean?) {
     System("Automático", null),
@@ -79,6 +85,7 @@ data class AppPreferences(
     val wordSource: WordTranslationSource = WordTranslationSource.Ai,
     /** Mantém traduzidos os próximos parágrafos enquanto você lê, para tocar numa palavra só mostrar. */
     val translateAhead: Boolean = true,
+    val translationEngine: TranslationEngineKind = TranslationEngineKind.Llm,
 )
 
 /**

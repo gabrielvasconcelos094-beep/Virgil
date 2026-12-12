@@ -38,6 +38,8 @@ data class TranslationRequest(
     val context: String? = null,
     val bookId: Long? = null,
     val chapterIndex: Int? = null,
+    /** Trabalho de fundo (tradução à frente): nunca cancela nem atrasa um toque do leitor; é interrompido se um toque chegar. */
+    val background: Boolean = false,
 )
 
 sealed interface TranslationEvent {
@@ -54,6 +56,8 @@ sealed interface EngineStatus {
     data class Loading(val model: ModelSpec) : EngineStatus
     data class Ready(val model: ModelSpec) : EngineStatus
     data class Failed(val model: ModelSpec, val message: String) : EngineStatus
+    /** Motor externo ao llama.cpp (Google ML Kit): pronto; falta de idioma baixado vem como erro do pedido. */
+    data class External(val name: String) : EngineStatus
 }
 
 /** Interface usada pela interface do leitor; permite trocar o motor (ou simulá-lo em testes de UI). */
@@ -64,6 +68,8 @@ interface Translator {
     fun release()
     /** O leitor abriu um livro em [language]: carregar o modelo antes do primeiro toque. */
     fun warmUp(language: Language) {}
+    /** O motor é lento o bastante para valer traduzir à frente em segundo plano (IA sim; ML Kit, rápido, não). */
+    val prefersBackgroundWork: Boolean get() = true
 }
 
 /**
@@ -116,9 +122,10 @@ class LocalTranslationEngine(
     }
 
     override fun translate(request: TranslationRequest): Flow<TranslationEvent> = callbackFlow {
-        val myGen = generation.incrementAndGet()
-        session?.cancel() // a última consulta vence
-        unloadJob?.cancel()
+        val bg = request.background
+        val myGen = if (bg) generation.get() else generation.incrementAndGet()
+        if (!bg) session?.cancel() // a última consulta vence (o trabalho de fundo cede a vez)
+        if (!bg) unloadJob?.cancel()
         val job = launch {
             val spec = models.installed.value
             if (spec == null) { send(TranslationEvent.Failed("Nenhum modelo de tradução instalado.")); return@launch }
@@ -152,7 +159,7 @@ class LocalTranslationEngine(
         job.invokeOnCompletion { close() }
         awaitClose {
             // O coletor desistiu (outra palavra tocada, cartão fechado): interrompe a geração.
-            if (generation.get() == myGen) session?.cancel()
+            if (!bg && generation.get() == myGen) session?.cancel()
             job.cancel()
         }
     }

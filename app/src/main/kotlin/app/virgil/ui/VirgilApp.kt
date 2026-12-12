@@ -48,6 +48,7 @@ import app.virgil.feature.settings.ModelsRoute
 import app.virgil.feature.settings.AudioLibraryRoute
 import app.virgil.feature.vocabulary.VocabularyRoute
 import app.virgil.core.model.ReadingMode
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -223,7 +224,12 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             }
             composable<TranslationDest> {
                 SafeArea(includeBottom = true) {
-                    ModelsRoute(container.models, container.translator, container.voices, container.audioStore, onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) }, onBack = { nav.popBackStack() })
+                    val appPrefsForEngine by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = null)
+                    ModelsRoute(
+                        container.models, container.translator, container.voices, container.audioStore, onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) }, onBack = { nav.popBackStack() },
+                        mlkit = container.mlKit, engineKind = appPrefsForEngine?.translationEngine ?: app.virgil.core.model.TranslationEngineKind.Llm,
+                        onEngineKind = { k -> openScope.launch { container.preferences.update { setTranslationEngine(k) } } },
+                    )
                 }
             }
             composable<AudioLibraryDest> {
