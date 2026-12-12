@@ -55,7 +55,7 @@ interface PackSource {
 }
 
 /** Destino de gravação de um pacote exportado. */
-interface PackSink {
+fun interface PackSink {
     fun create(path: String): OutputStream
 }
 

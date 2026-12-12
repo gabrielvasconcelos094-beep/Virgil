@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,6 +113,7 @@ fun ReaderRoute(
     speech: app.virgil.engine.speech.SpeechEngine? = null,
     ipa: app.virgil.engine.speech.IpaSource? = null,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
+    audio: ReaderAudio? = null,
     /** Troca o modo de leitura na posição atual (capítulo, offset). Quem navega também grava a preferência. */
     onSwitchMode: ((ReadingMode, Int, Int) -> Unit)? = null,
 ) {
@@ -133,6 +135,9 @@ fun ReaderRoute(
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
+
+    // O áudio gerado toca dentro do app (não há serviço de mídia em segundo plano): sair do leitor o interrompe.
+    DisposableEffect(audio) { onDispose { audio?.player?.stop() } }
 
     val p = prefs ?: return
     ReaderScreen(
@@ -159,6 +164,8 @@ fun ReaderRoute(
         },
         modes = if (onSwitchMode != null) OfferedModes else OfferedModes.filter { it == ReadingMode.Scroll || it == ReadingMode.Page },
         dictionary = dictionary,
+        audio = audio,
+        bookId = bookId,
     )
 }
 
@@ -182,12 +189,29 @@ private fun ReaderScreen(
     onMode: ((ReadingMode) -> Unit)? = null,
     modes: List<ReadingMode> = OfferedModes,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
+    audio: ReaderAudio? = null,
+    bookId: Long = 0,
 ) {
     val paged = mode == ReadingMode.Page
     var cardHeight by remember { mutableIntStateOf(0) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type"
     val marks by vm.marks.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    var followAudio by rememberSaveable { mutableStateOf(true) }
+    val speakingId by vm.speaking.collectAsStateWithLifecycle()
+    val readingAloud = speakingId?.startsWith(READ_ALOUD) == true
+    val audioPlayback = audio?.player?.state?.collectAsStateWithLifecycle()?.value
+    // Acompanhar o trecho falado (leitura ao vivo ou áudio gerado): rola até o parágrafo quando ele sai do campo de visão.
+    val spokenBlock = if (readingAloud) speakingId?.removePrefix(READ_ALOUD)?.substringBefore(':')?.toIntOrNull()
+        else audioPlayback?.takeIf { it.playing }?.block
+    LaunchedEffect(spokenBlock, followAudio, paged) {
+        val b = spokenBlock ?: return@LaunchedEffect
+        if (paged || !followAudio || state.lookup != null) return@LaunchedEffect
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == b + 1 }
+        val comfortable = item != null && item.offset >= 0 && item.offset + item.size <= info.viewportEndOffset * 0.8f
+        if (!comfortable) listState.animateScrollToItem(b + 1)
+    }
     Immersive(hidden = !state.controlsVisible && sheet == null)
 
     BackHandler(enabled = state.lookup != null || state.controlsVisible) {
@@ -289,7 +313,7 @@ private fun ReaderScreen(
             TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, mode = mode, modes = modes, onMode = onMode)
         }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.BottomCenter)) {
-            BottomControls(state, onPrev = vm::previousChapter, onNext = vm::nextChapter, onType = { sheet = "type" })
+            BottomControls(state, onPrev = vm::previousChapter, onNext = vm::nextChapter, onType = { sheet = "type" }, onAudio = { sheet = "audio" }, audioActive = readingAloud || audioPlayback?.playing == true)
         }
         AnimatedVisibility(
             state.lookup != null,
@@ -320,6 +344,18 @@ private fun ReaderScreen(
     when (sheet) {
         "toc" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
             TocSheet(state, bookmarks, onJump = { c, o -> sheet = null; vm.goToChapter(c, o); vm.hideControls() }, onDeleteBookmark = vm::deleteBookmark)
+        }
+        "audio" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
+            val voiceReady by vm.voiceReady.collectAsStateWithLifecycle()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            AudioSheet(
+                audio = audio, bookId = bookId, chapterIndex = state.chapterIndex, chapterTitle = state.chapterTitle, language = state.language,
+                readingAloud = readingAloud, availability = remember(voiceReady, state.language) { vm.voiceAvailability() }, hasSystemSpeech = vm.hasSpeech, paged = paged,
+                follow = followAudio, onFollow = { followAudio = it },
+                onReadAloud = { vm.readAloud(); sheet = null; vm.hideControls() },
+                onStopReadAloud = vm::stopReadAloud,
+                onInstallVoice = { openVoiceInstall(context) },
+            )
         }
         "type" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
             Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.lg)) {
@@ -356,7 +392,7 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
 }
 
 @Composable
-private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit) {
+private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit, onAudio: () -> Unit, audioActive: Boolean) {
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).navigationBarsPadding()) {
         VirgilDivider()
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -365,6 +401,7 @@ private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () 
                 Text("Capítulo ${state.chapterIndex + 1} de ${state.chapterCount}", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textPrimary)
                 Text("${(state.progress * 100).toInt()}% do livro", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
             }
+            IconButton(onClick = onAudio) { Icon(Icons.Outlined.Headphones, "Áudio: ler em voz alta e áudio do capítulo", tint = if (audioActive) Virgil.colors.primary else Virgil.colors.textPrimary) }
             IconButton(onClick = onType) { Icon(Icons.Outlined.TextFields, "Tipografia e tema") }
             IconButton(onClick = onNext, enabled = !state.isLastChapter) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Próximo capítulo") }
         }

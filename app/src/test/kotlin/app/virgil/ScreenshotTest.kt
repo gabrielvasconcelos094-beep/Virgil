@@ -181,7 +181,9 @@ class ScreenshotTest {
             override fun translate(request: app.virgil.engine.translation.TranslationRequest) = kotlinx.coroutines.flow.emptyFlow<app.virgil.engine.translation.TranslationEvent>()
             override fun release() {}
         }
-        shot("traducao", listOf(false)) { app.virgil.feature.settings.TranslationModelRoute(store, translator, onBack = {}) }
+        val voices = app.virgil.engine.audio.VoiceStore(java.io.File(ctx.filesDir, "voices"))
+        val audio = app.virgil.engine.audio.ChapterAudioStore(db, java.io.File(ctx.filesDir, "audio"))
+        shot("traducao", listOf(false)) { app.virgil.feature.settings.ModelsRoute(store, translator, voices, audio, onOpenAudioLibrary = {}, onBack = {}) }
     }
 
     @Test fun revisao() {

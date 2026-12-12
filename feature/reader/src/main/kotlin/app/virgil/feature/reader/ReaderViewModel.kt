@@ -495,6 +495,26 @@ class ReaderViewModel(
         engine.speak(l.text, language, rate = sp?.rate ?: 0.9f, voiceId = sp?.voices?.get(language.iso639), id = l.speechId)
     }
 
+    /**
+     * Lê o capítulo em voz alta com a voz do sistema, do bloco que está na tela até o fim. Fala ao vivo, sem gerar arquivo;
+     * [speaking] traz o id "ra:<bloco>:<início>" do trecho em fala, que a tela usa para acompanhar o texto.
+     */
+    fun readAloud() {
+        val engine = speech ?: return
+        val s = _state.value
+        val doc = s.doc ?: return
+        val language = opened?.language ?: Language.EN_GB
+        val offset = visible.value?.second ?: 0
+        val items = app.virgil.engine.tts.SpeechChunker(language).units(app.virgil.engine.audio.SpokenBlocks.of(doc, doc.blockIndexAt(offset)))
+            .map { app.virgil.engine.speech.SpeechItem("$READ_ALOUD${it.blockIndex}:${it.start}", it.text) }
+        if (items.isEmpty()) return
+        val sp = prefs.value?.speech
+        clearSelection()
+        engine.speakQueue(items, language, rate = sp?.rate ?: 0.9f, voiceId = sp?.voices?.get(language.iso639))
+    }
+
+    fun stopReadAloud() { if (speaking.value?.startsWith(READ_ALOUD) == true) speech?.stop() }
+
     /** Até três palavras antes da seleção, na mesma frase (para escolher entre homógrafos). */
     private fun wordsBefore(text: String, start: Int): List<String> {
         val sentence = segmenter.sentenceAround(text, start, start + 1)
@@ -504,7 +524,7 @@ class ReaderViewModel(
     }
 
     fun clearSelection() {
-        speech?.stop()
+        if (speaking.value?.startsWith(READ_ALOUD) != true) speech?.stop()   // fechar o cartão não interrompe a leitura do capítulo
         ipaJob?.cancel()
         dictJob?.cancel()
         translateJob?.cancel()
@@ -621,3 +641,6 @@ class ReaderViewModel(
         return (b.chapters.getOrNull(c)?.startChar ?: 0) + o
     }
 }
+
+/** Prefixo do id dos trechos da leitura do capítulo em voz alta (ver [ReaderViewModel.readAloud]). */
+const val READ_ALOUD = "ra:"

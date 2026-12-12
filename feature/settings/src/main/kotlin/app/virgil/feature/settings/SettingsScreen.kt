@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
 @Composable
-fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null) {
+fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null, onOpenAudioLibrary: () -> Unit = {}, audioSummary: String? = null) {
     val prefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = null)
     val profiles by remember(profileRepo) { profileRepo.profiles() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -98,6 +98,8 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         onOpenSpeech = onOpenSpeech,
         onOpenDictionaries = onOpenDictionaries,
         dictionarySummary = dictionarySummary,
+        onOpenAudioLibrary = onOpenAudioLibrary,
+        audioSummary = audioSummary,
         translationSummary = translationSummary,
         onWidgetRefresh = { scope.launch { prefsRepo.update { setWidgetRefresh(it) }; onWidgetChanged() } },
         onWidgetTheme = { scope.launch { prefsRepo.update { setWidgetTheme(it) }; onWidgetChanged() } },
@@ -122,6 +124,8 @@ fun SettingsScreen(
     onOpenSpeech: () -> Unit = {},
     onOpenDictionaries: () -> Unit = {},
     dictionarySummary: String? = null,
+    onOpenAudioLibrary: () -> Unit = {},
+    audioSummary: String? = null,
     translationSummary: String? = null,
     onWidgetRefresh: (WidgetRefresh) -> Unit = {},
     onWidgetTheme: (WidgetTheme) -> Unit = {},
@@ -208,8 +212,8 @@ fun SettingsScreen(
         SectionLabel("Recursos no aparelho")
         SettingsGroup {
             NavRow(
-                Icons.Outlined.Translate, "Modelo de tradução",
-                translationSummary ?: "Nenhum modelo instalado. A tradução acontece inteiramente no aparelho; o modelo é baixado uma única vez.",
+                Icons.Outlined.Translate, "Modelos e armazenamento",
+                translationSummary ?: "Nenhum modelo de tradução instalado. Baixe, exporte e importe modelos e vozes; tudo roda no aparelho.",
                 onOpenTranslation,
             )
             GroupDivider()
@@ -224,6 +228,12 @@ fun SettingsScreen(
                 "Voz do Android no idioma do livro · velocidade ${SpeechRates.firstOrNull { kotlin.math.abs(it.first - prefs.speech.rate) < 0.01f }?.second?.lowercase() ?: "personalizada"}" +
                     (if (prefs.speech.autoPlay) " · toca ao consultar" else "") + (if (prefs.speech.showIpa) " · IPA" else ""),
                 onOpenSpeech,
+            )
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.VolumeUp, "Áudios gerados",
+                audioSummary ?: "Áudios de capítulo criados no aparelho, para ouvir sem internet.",
+                onOpenAudioLibrary,
             )
         }
 

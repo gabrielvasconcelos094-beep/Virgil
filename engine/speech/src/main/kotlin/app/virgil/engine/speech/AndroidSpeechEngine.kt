@@ -38,13 +38,36 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         }
     }
 
+    // Fila de leitura de capítulo: o sistema recebe poucos trechos de cada vez (uma fila de milhares pesa no serviço de voz).
+    private val lock = Any()
+    private val queue = ArrayDeque<SpeechItem>()
+    /** Trechos já entregues ao sistema e ainda não concluídos. Um aviso de trecho que não está aqui (cancelado por um novo pedido) é ignorado. */
+    private val inFlight = LinkedHashSet<String>()
+
+    private fun finished(utteranceId: String?) {
+        synchronized(lock) {
+            if (utteranceId == null || !inFlight.remove(utteranceId)) return
+            refill()
+            if (queue.isEmpty() && inFlight.isEmpty()) _speaking.value = null
+        }
+    }
+
+    private fun enqueue(item: SpeechItem, mode: Int) {
+        inFlight += item.id
+        tts.speak(item.text, mode, Bundle(), item.id)
+    }
+
+    private fun refill() {
+        while (inFlight.size < QUEUE_WINDOW && queue.isNotEmpty()) enqueue(queue.removeFirst(), TextToSpeech.QUEUE_ADD)
+    }
+
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { _speaking.value = utteranceId }
-            override fun onDone(utteranceId: String?) { if (_speaking.value == utteranceId) _speaking.value = null }
+            override fun onDone(utteranceId: String?) = finished(utteranceId)
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { if (_speaking.value == utteranceId) _speaking.value = null }
-            override fun onStop(utteranceId: String?, interrupted: Boolean) { if (_speaking.value == utteranceId) _speaking.value = null }
+            override fun onError(utteranceId: String?) = finished(utteranceId)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(utteranceId)
         })
     }
 
@@ -71,13 +94,29 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             val voice = bestVoice(language, voiceId)
             if (voice != null) tts.voice = voice else tts.language = locale(language)
             tts.setSpeechRate(rate.coerceIn(0.3f, 2f))
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+            synchronized(lock) { queue.clear(); inFlight.clear(); enqueue(SpeechItem(id, text), TextToSpeech.QUEUE_FLUSH) }
             Unit
         }
         if (_ready.value) action() else pending = action // primeira fala antes da inicialização terminar
     }
 
-    override fun stop() { tts.stop(); _speaking.value = null }
+    override fun speakQueue(items: List<SpeechItem>, language: Language, rate: Float, voiceId: String?) {
+        if (items.isEmpty()) return
+        val action = {
+            val voice = bestVoice(language, voiceId)
+            if (voice != null) tts.voice = voice else tts.language = locale(language)
+            tts.setSpeechRate(rate.coerceIn(0.3f, 2f))
+            synchronized(lock) {
+                queue.clear(); inFlight.clear(); queue.addAll(items)
+                enqueue(queue.removeFirst(), TextToSpeech.QUEUE_FLUSH)
+                refill()
+            }
+            Unit
+        }
+        if (_ready.value) action() else pending = action
+    }
+
+    override fun stop() { synchronized(lock) { queue.clear(); inFlight.clear() }; tts.stop(); _speaking.value = null }
     override fun shutdown() { tts.shutdown() }
 
     private fun candidates(language: Language): List<Voice> {
@@ -100,6 +139,8 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 
     companion object {
+        private const val QUEUE_WINDOW = 3
+
         /** Voz escolhida pelo usuário, ou a melhor voz offline da variante certa (compartilhado com a geração de áudio de capítulo). */
         fun pickVoice(all: Collection<Voice>, language: Language, voiceId: String?): Voice? {
             val target = locale(language)

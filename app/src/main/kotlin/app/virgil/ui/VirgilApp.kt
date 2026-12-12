@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -43,7 +44,8 @@ import app.virgil.feature.progress.ProgressRoute
 import app.virgil.feature.review.ReviewRoute
 import app.virgil.feature.settings.LicensesScreen
 import app.virgil.feature.settings.SettingsRoute
-import app.virgil.feature.settings.TranslationModelRoute
+import app.virgil.feature.settings.ModelsRoute
+import app.virgil.feature.settings.AudioLibraryRoute
 import app.virgil.feature.vocabulary.VocabularyRoute
 import app.virgil.core.model.ReadingMode
 import kotlinx.coroutines.flow.first
@@ -61,6 +63,7 @@ import kotlin.reflect.KClass
 @Serializable object DictionaryDest
 @Serializable data class StudyDest(val bookId: Long, val mode: String, val chapter: Int, val offset: Int)
 @Serializable object TranslationDest
+@Serializable object AudioLibraryDest
 @Serializable data class BookDetailsDest(val bookId: Long)
 @Serializable data class ReaderDest(val bookId: Long)
 
@@ -184,6 +187,8 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                         dictionarySummary = dictionarySummary(container),
                         onWidgetChanged = { widgetScope.launch { app.virgil.widget.WidgetUpdateWorker.schedule(context, replace = true) } },
                         translationSummary = translationSummary(container),
+                        onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) },
+                        audioSummary = audioSummary(container),
                     )
                 }
             }
@@ -203,6 +208,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     onBack = { nav.popBackStack() },
                     onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                     onBookDetails = { nav.navigate(BookDetailsDest(dest.bookId)) },
+                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }) },
                 )
             }
             composable<BookDetailsDest> { entry ->
@@ -216,7 +222,12 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                 }
             }
             composable<TranslationDest> {
-                SafeArea(includeBottom = true) { TranslationModelRoute(container.models, container.translator, onBack = { nav.popBackStack() }) }
+                SafeArea(includeBottom = true) {
+                    ModelsRoute(container.models, container.translator, container.voices, container.audioStore, onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) }, onBack = { nav.popBackStack() })
+                }
+            }
+            composable<AudioLibraryDest> {
+                SafeArea(includeBottom = true) { AudioLibraryRoute(container.audioStore, container.audioPlayer, container.database, onBack = { nav.popBackStack() }) }
             }
             composable<StudyDest> { entry ->
                 val d = entry.toRoute<StudyDest>()
@@ -247,7 +258,13 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
 @Composable
 private fun translationSummary(container: AppContainer): String? {
     val installed by container.models.installed.collectAsState()
-    return installed?.let { "${it.displayName} instalado · funciona sem internet" }
+    return installed?.let { "${it.displayName} em uso · funciona sem internet" }
+}
+
+@Composable
+private fun audioSummary(container: AppContainer): String? {
+    val total by container.audioStore.totalBytes.collectAsState(initial = 0L)
+    return if (total > 0) "%.1f MB de áudios de capítulo no aparelho".format(java.util.Locale.forLanguageTag("pt-BR"), total / 1e6) else null
 }
 
 @Composable

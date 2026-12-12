@@ -49,9 +49,7 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
         val voices = VoiceStore(File(ctx.filesDir, "voices"))
 
         val doc = BookFiles(File(ctx.filesDir, "books")).readChapter(book.storageDir, chapter.contentPath)
-        val blocks = doc.blocks.withIndex()
-            .filter { (_, b) -> b.type in SPOKEN && b.text.isNotBlank() }
-            .map { (i, b) -> SpeechBlock(i, b.text) }
+        val blocks = SpokenBlocks.of(doc)
         val units = SpeechChunker(language).units(blocks)
         if (units.isEmpty()) return@withContext fail("Este capítulo não tem texto para narrar.")
 
@@ -109,7 +107,6 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 
     companion object {
-        private val SPOKEN = setOf(BlockType.Heading, BlockType.Paragraph, BlockType.Quote, BlockType.Verse, BlockType.ListItem)
         private const val CHANNEL = "chapter_audio"
         private const val NOTIFICATION_BASE = 4200
         const val KEY_BOOK = "book"

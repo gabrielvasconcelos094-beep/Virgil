@@ -23,6 +23,9 @@ data class VoiceOption(
 
 enum class SpeakState { Idle, Speaking }
 
+/** Um trecho de uma fila de leitura: [id] identifica o trecho em [SpeechEngine.speaking]. */
+data class SpeechItem(val id: String, val text: String)
+
 /**
  * Pronúncia no idioma original do texto. Independe do modelo de tradução: funciona mesmo sem ele.
  * Implementações: [AndroidSpeechEngine] (padrão, sem download) e, opcionalmente, um mecanismo neural.
@@ -36,6 +39,14 @@ interface SpeechEngine {
 
     /** Fala [text] no idioma [language], interrompendo o que estiver tocando. [id] identifica o pedido. */
     fun speak(text: String, language: Language, rate: Float = 1f, voiceId: String? = null, id: String = text)
+
+    /**
+     * Fala os [items] em sequência (leitura de um capítulo), interrompendo o que estiver tocando. [speaking] mostra o id do
+     * trecho em fala e só volta a ser nulo no fim da fila ou em [stop]. A implementação padrão fala só o primeiro trecho.
+     */
+    fun speakQueue(items: List<SpeechItem>, language: Language, rate: Float = 1f, voiceId: String? = null) {
+        items.firstOrNull()?.let { speak(it.text, language, rate, voiceId, it.id) }
+    }
 
     fun stop()
     fun shutdown()

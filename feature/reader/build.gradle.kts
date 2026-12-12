@@ -12,5 +12,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":engine:translation"))
     implementation(project(":engine:speech"))
+    implementation(project(":engine:audio"))
+    implementation(libs.androidx.work.runtime)
     implementation(project(":engine:dictionary"))
 }

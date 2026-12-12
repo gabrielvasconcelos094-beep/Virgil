@@ -41,6 +41,11 @@ class AppContainer(context: Context) {
     val bookStore by lazy { BookStore(database, bookFiles) }
     val imports by lazy { ImportController(appContext) }
     val models by lazy { ModelStore(appContext, database) }
+    /** Áudios de capítulo gerados (arquivos em files/audio + tabela chapter_audio). */
+    val audioStore by lazy { app.virgil.engine.audio.ChapterAudioStore(database, java.io.File(appContext.filesDir, "audio")) }
+    /** Vozes neurais opcionais baixadas pelo usuário (files/voices). */
+    val voices by lazy { app.virgil.engine.audio.VoiceStore(java.io.File(appContext.filesDir, "voices")) }
+    val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }
     /** Escopo de longa duração para tarefas do app (agendamento de análises). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
