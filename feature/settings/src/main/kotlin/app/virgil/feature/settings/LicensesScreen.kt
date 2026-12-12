@@ -33,6 +33,7 @@ private val Notices = listOf(
         "Wiktionary (en.wiktionary.org), colaboradores do Wiktionary; extraídas com wiktextract (Tatu Ylonen) e adaptadas (variante e formato).",
     ),
     Notice("Listas de frequência de palavras (wordfreq)", "Creative Commons BY-SA 4.0", "© Robyn Speer e colaboradores (dados), usadas na estimativa de dificuldade"),
+    Notice("Google ML Kit (tradução offline, opcional)", "Termos do ML Kit (Google)", "© Google LLC, motor de tradução opcional; os modelos de idioma são baixados dos servidores do Google"),
     Notice("ONNX Runtime", "MIT License", "© Microsoft Corporation, usado para executar as vozes neurais opcionais"),
     Notice(
         "Vozes neurais opcionais (MMS-TTS)", "Creative Commons BY-NC 4.0 (uso não comercial)",

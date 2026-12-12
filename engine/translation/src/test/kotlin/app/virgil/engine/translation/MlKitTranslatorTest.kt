@@ -55,6 +55,17 @@ class MlKitTranslatorTest {
         assertThat((ev as TranslationEvent.Failed).message).contains("Inglês")
     }
 
+    @Test fun idiomasBaixadosSaoReleitosDepoisDeReabrirOApp() {
+        val b = object : MlKitBackend {
+            override val downloaded = MutableStateFlow<Set<Language>>(emptySet())   // processo novo: nada lido ainda
+            override suspend fun translate(from: Language, text: String) = "Oi."
+            override suspend fun download(language: Language, wifiOnly: Boolean) = Result.success(Unit)
+            override suspend fun delete(language: Language) = Result.success(Unit)
+            override suspend fun refresh() { downloaded.value = setOf(Language.EN_GB, Language.PT_BR) }
+        }
+        assertThat(run(MlKitTranslator(b), req(SelectionKind.Sentence, "Hi.")).last()).isInstanceOf(TranslationEvent.Done::class.java)
+    }
+
     @Test fun erroDoBackendViraFalhaSemDerrubarOApp() {
         val ev = run(MlKitTranslator(FakeBackend(emptyMap())), req(SelectionKind.Sentence, "x")).last()
         assertThat(ev).isInstanceOf(TranslationEvent.Failed::class.java)

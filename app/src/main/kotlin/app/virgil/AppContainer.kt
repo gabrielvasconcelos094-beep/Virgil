@@ -57,7 +57,7 @@ class AppContainer(context: Context) {
     val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }
     /** Escopo de longa duração para tarefas do app (agendamento de análises). */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.e("Virgil", "falha em tarefa de fundo", e) })
     val analysisScheduler by lazy { AnalysisScheduler(appContext, database, appScope) }
     private val translatorLazy = lazy { LocalTranslationEngine(database, models, appContext.applicationInfo.nativeLibraryDir) }
     private val llmEngine by translatorLazy

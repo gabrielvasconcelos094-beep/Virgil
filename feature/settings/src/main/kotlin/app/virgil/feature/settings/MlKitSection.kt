@@ -51,8 +51,8 @@ internal fun TranslationEngineSection(mlkit: MlKitBackend, kind: TranslationEngi
     ) {
         Text("Idiomas do Google ML Kit", style = MaterialTheme.typography.titleMedium, color = Virgil.colors.textPrimary)
         Text(
-            "Cada idioma é um modelo de cerca de 30 MB, baixado dos servidores do Google uma vez; depois traduz sem internet. " +
-                "Para traduzir um livro, baixe o idioma dele e o português. O ML Kit é um serviço do Google: ao baixar, o Google recebe o pedido do modelo (nunca o texto dos livros).",
+            "Cada idioma é um modelo de algumas dezenas de MB (cerca de 30 MB), baixado dos servidores do Google; depois a tradução roda no aparelho, sem internet. " +
+                "Para traduzir um livro, baixe o idioma dele e o português. O ML Kit é um serviço do Google, com termos e política de privacidade próprios; o Virgil não envia os seus livros, mas não controla o que o SDK do Google coleta.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

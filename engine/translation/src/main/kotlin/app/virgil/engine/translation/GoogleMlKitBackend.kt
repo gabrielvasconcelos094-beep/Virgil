@@ -21,7 +21,7 @@ import kotlin.coroutines.resumeWithException
  * servidores do Google quando o usuário pede, e a tradução em si é local.
  */
 class GoogleMlKitBackend : MlKitBackend {
-    private val manager = RemoteModelManager.getInstance()
+    private val manager by lazy { RemoteModelManager.getInstance() }   // preguiçoso: só mexe no ML Kit quando o usuário o usa
     private val clients = ConcurrentHashMap<Language, com.google.mlkit.nl.translate.Translator>()
     private val _downloaded = MutableStateFlow<Set<Language>>(emptySet())
     override val downloaded: StateFlow<Set<Language>> = _downloaded.asStateFlow()

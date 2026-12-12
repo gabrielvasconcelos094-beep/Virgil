@@ -44,8 +44,10 @@ class MlKitTranslator(private val backend: MlKitBackend, private val clock: () -
         emit(TranslationEvent.Started)
         val t0 = clock()
         try {
-            val downloaded = backend.downloaded.value
-            val missing = listOf(request.language, Language.PT_BR).firstOrNull { it !in downloaded }
+            fun missing() = listOf(request.language, Language.PT_BR).firstOrNull { it !in backend.downloaded.value }
+            // O conjunto de idiomas baixados só é lido do ML Kit sob pedido: depois de reabrir o app ele começa vazio.
+            if (request.language != Language.PT_BR && missing() != null) runCatching { backend.refresh() }
+            val missing = missing()
             if (request.language != Language.PT_BR && missing != null) {
                 emit(TranslationEvent.Failed("Baixe o idioma ${missing.displayNamePt} do Google ML Kit em Modelos e armazenamento."))
                 return@flow
