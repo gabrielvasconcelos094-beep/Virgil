@@ -146,7 +146,7 @@ fun SettingsScreen(
         Divider()
         SectionLabel("Tradução ao tocar numa palavra")
         Text(
-            "Como a tradução da palavra aparece no texto, junto do cartão de consulta. Vale para a rolagem e para as páginas.",
+            "Como a tradução da palavra aparece no texto, junto do cartão de consulta. Vale para a rolagem e as páginas. Nas páginas, \"Substituir\" aparece como balão.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen),
         )

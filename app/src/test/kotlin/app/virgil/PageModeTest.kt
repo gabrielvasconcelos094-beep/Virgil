@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -313,6 +314,30 @@ class PageModeTest {
         runBlocking { prefs.update { setReadingMode(ReadingMode.Scroll) } }
     }
 
+    private class EchoWord : app.virgil.engine.translation.Translator {
+        override val status = kotlinx.coroutines.flow.MutableStateFlow<app.virgil.engine.translation.EngineStatus>(app.virgil.engine.translation.EngineStatus.Ready(app.virgil.engine.translation.ModelCatalog.TranslateGemma4B))
+        override fun translate(request: app.virgil.engine.translation.TranslationRequest) = kotlinx.coroutines.flow.flow {
+            emit(app.virgil.engine.translation.TranslationEvent.Started)
+            emit(app.virgil.engine.translation.TranslationEvent.Done(if (request.kind == app.virgil.core.model.SelectionKind.Word) "respondeu" else "[pt] " + request.text, fromCache = false, millis = 10))
+        }
+        override fun release() {}
+    }
+
+    /** Altura de layout da página (os limites na tela ficam cortados quando a página sobe). */
+    private fun pageHeight(): Int = compose.onNodeWithTag(PageContentTag).fetchSemanticsNode().size.height
+
+    private fun footer(): Pair<Int, Int> {
+        val re = Regex("(\\d+) / (\\d+)")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("/", substring = true).fetchSemanticsNodes().any { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { re.matches(it.text) } == true } }
+        val t = compose.onAllNodesWithText("/", substring = true).fetchSemanticsNodes().flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty() }.first { re.matches(it.text) }.text
+        val m = re.matchEntire(t)!!
+        return m.groupValues[1].toInt() to m.groupValues[2].toInt()
+    }
+
+    /** Texto longo (um parágrafo da página) para reconhecer a página depois de trocar de modo. */
+    private fun pageMarker(): String = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text))
+        .fetchSemanticsNodes().flatMap { it.config[androidx.compose.ui.semantics.SemanticsProperties.Text] }.map { it.text }.first { it.length > 120 }.take(48)
+
     @Test fun menuTrocaEntreRolagemEPaginaNaMesmaPosicao() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
@@ -320,7 +345,7 @@ class PageModeTest {
         val epub = tmp.newFile("pp.epub").also { writeEpub(it) }
         val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "pp.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
         val prefs = PreferencesRepository(PreferencesStore(ctx))
-        runBlocking { prefs.update { setReadingMode(ReadingMode.Scroll) } }
+        runBlocking { prefs.update { setReadingMode(ReadingMode.Page) } }
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -331,23 +356,71 @@ class PageModeTest {
                 }
             }
         }
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Chapter I").fetchSemanticsNodes().isNotEmpty() }
-        assertThat(compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes()).isEmpty()
-        // sem a tela inicial de frase/parágrafo (não há navegação neste teste), o menu oferece só Página e Rolagem
-        compose.onRoot().performTouchInput { click(Offset(8f, height * 0.5f)) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Modo de leitura").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Modo de leitura").performClick()
-        compose.onNodeWithText("Modo página").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
-        assertThat(runBlocking { prefs.preferences.first().readingMode }).isEqualTo(ReadingMode.Page)
+        fun menu(item: String) {
+            compose.onRoot().performTouchInput { click(Offset(8f, height * 0.5f)) }
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Modo de leitura").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Modo de leitura").performClick()
+            compose.onNodeWithText(item).performClick()
+        }
+        // vai para a página 5 (o capítulo I tem 11 no tamanho de teste) e guarda um texto que só está nela
+        repeat(4) { compose.onRoot().performTouchInput { swipeLeft() }; compose.waitForIdle() }
+        compose.waitUntil(5_000) { footer().first == 5 }
+        val (n, total) = footer()
+        val marker = pageMarker()
+        compose.waitForIdle(); Thread.sleep(1_500) // a posição da página chega ao view model antes da troca
 
-        compose.onRoot().performTouchInput { click(Offset(8f, height * 0.5f)) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Modo de leitura").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Modo de leitura").performClick()
-        compose.onNodeWithText("Modo de rolagem").performClick()
+        menu("Modo de rolagem")
         compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isEmpty() }
         assertThat(runBlocking { prefs.preferences.first().readingMode }).isEqualTo(ReadingMode.Scroll)
-        compose.onNodeWithText("Chapter I").assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(marker, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(marker, substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/pagina-para-rolagem.png")
+
+        menu("Modo página")
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val back = footer()
+        println("TROCA-POSICAO página $n/$total → rolagem → página ${back.first}/${back.second}")
+        assertThat(back.second).isEqualTo(total)
+        assertThat(back.first).isEqualTo(n)
+    }
+
+    @Test fun tocarNumaPalavraNaoRefazAsLinhasDaPaginaEmNenhumEstilo() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
+        val files = BookFiles(tmp.newFolder("books"))
+        val epub = tmp.newFile("pp.epub").also { writeEpub(it) }
+        val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "pp.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
+        val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { prefs.update { setReadingMode(ReadingMode.Page) } }
+        compose.setContent {
+            VirgilTheme(ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs, translator = EchoWord(),
+                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                    )
+                }
+            }
+        }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
+        for (style in app.virgil.core.model.TranslationStyle.entries) {
+            runBlocking { prefs.update { setTranslationStyle(style) } }
+            compose.waitForIdle()
+            val before = pageHeight()
+            // palavras da última linha da página e do meio: a nota de cada estilo aparece e a altura da página não muda
+            for (y in listOf(44f, null)) {
+                compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, y?.let { height - it } ?: (height * 0.5f))) }
+                compose.waitUntil(8_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitForIdle()
+                assertThat(pageHeight()).isEqualTo(before)
+                compose.onNodeWithContentDescription("Fechar").performClick()
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isEmpty() }
+                compose.waitForIdle()
+            }
+        }
+        runBlocking { prefs.update { setTranslationStyle(app.virgil.core.model.TranslationStyle.Popover) } }
     }
 
     private fun writeEpub(file: File) {

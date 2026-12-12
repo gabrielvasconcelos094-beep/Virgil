@@ -42,10 +42,10 @@ import app.virgil.core.model.ThemeMode
 
 /** Chip discreto: preenchido em verde quando selecionado, contorno fino quando não. */
 @Composable
-fun QuietChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun QuietChip(label: String, selected: Boolean, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
     FilterChip(
         selected = selected, onClick = onClick, modifier = modifier,
-        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+        label = { Text(label, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, maxLines = 1) },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = Virgil.colors.primary, selectedLabelColor = Virgil.colors.onPrimary,
             labelColor = Virgil.colors.textSecondary, containerColor = androidx.compose.ui.graphics.Color.Transparent,

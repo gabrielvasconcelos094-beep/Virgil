@@ -110,6 +110,8 @@ fun PageReader(
     // A cor não muda a medida: trocar de tema não refaz as páginas.
     val measureStyle = remember(prefs, language) { readingBaseStyle(prefs, language, androidx.compose.ui.graphics.Color.Black) }
     val gap = with(density) { paragraphGapOf(prefs).toDp() }
+    // "Substituir" troca o texto da palavra e refaria as linhas da página já medida: nas páginas ela aparece como balão.
+    val pageNote = note?.let { if (it.style == app.virgil.core.model.TranslationStyle.Replace) it.copy(style = app.virgil.core.model.TranslationStyle.Popover) else it }
     val resolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
     var anchor by remember { mutableIntStateOf(startOffset) }
     var boxTop by remember { mutableFloatStateOf(0f) }
@@ -135,13 +137,13 @@ fun PageReader(
         val layout = ready.layout
         val lead = if (hasPrevious) 1 else 0
         val count = layout.pages.size
-        val initial = lead + layout.pageContaining(target?.offset ?: anchor)
+        val initial = lead + layout.pageContaining(target?.offset ?: anchor, SlackChars)
 
         key(ready) {
             val pager = rememberPagerState(initialPage = initial) { lead + count + 1 }
             LaunchedEffect(target?.token) {
                 val t = target ?: return@LaunchedEffect
-                val page = lead + layout.pageContaining(t.offset)
+                val page = lead + layout.pageContaining(t.offset, SlackChars)
                 if (pager.currentPage != page) pager.scrollToPage(page)
                 anchor = t.offset
                 onTargetConsumed()
@@ -187,7 +189,7 @@ fun PageReader(
                                             BlockType.Separator -> BookSeparator(base, prefs)
                                             else -> TextBlock(
                                                 block, f.blockIndex, f.from, f.to, base, prefs, selection, gestures, gap, marked,
-                                                note?.takeIf { it.blockIndex == f.blockIndex },
+                                                pageNote?.takeIf { it.blockIndex == f.blockIndex },
                                                 lastOfBlock = f.lastOfBlock, bottomGap = f.showBottomGap,
                                                 onSelectionBottom = { y -> selectionBottom = y + applied[0] },
                                             )
@@ -204,6 +206,8 @@ fun PageReader(
     }
 }
 
+/** Tolerância, em caracteres, ao voltar de uma posição medida em pixels (ver [PageLayout.pageContaining]). */
+private const val SlackChars = 32
 private val TopRoom = 40.dp
 private val FooterRoom = 44.dp
 

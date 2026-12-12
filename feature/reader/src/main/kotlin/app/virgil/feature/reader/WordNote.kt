@@ -49,7 +49,7 @@ internal class DisplayMap(val start: Int, val end: Int, val newLength: Int) {
     }
 }
 
-/** Palavra com a cor do estilo (verde), aplicada sobre o texto do bloco já anotado. */
+/** Palavra com a cor do estilo (verde), aplicada sobre o texto do bloco já anotado. Só cor, fundo e sublinhado: nada que mude a largura da palavra, para tocar não refazer as linhas (nem as páginas). */
 internal fun AnnotatedString.withWordStyle(note: WordNote, green: Color, tint: Color): AnnotatedString {
     val len = length
     val s = note.start.coerceIn(0, len)
@@ -58,9 +58,9 @@ internal fun AnnotatedString.withWordStyle(note: WordNote, green: Color, tint: C
     return buildAnnotatedString {
         append(this@withWordStyle)
         val span = when (note.style) {
-            TranslationStyle.Popover -> SpanStyle(color = green, fontWeight = FontWeight.SemiBold, background = tint)
-            TranslationStyle.Highlight -> SpanStyle(color = green, fontWeight = FontWeight.SemiBold, background = tint)
-            TranslationStyle.Underline -> SpanStyle(color = green, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+            TranslationStyle.Popover -> SpanStyle(color = green, background = tint)
+            TranslationStyle.Highlight -> SpanStyle(color = green, background = tint)
+            TranslationStyle.Underline -> SpanStyle(color = green, textDecoration = TextDecoration.Underline)
             TranslationStyle.Replace -> return@buildAnnotatedString
         }
         addStyle(span, s, e)

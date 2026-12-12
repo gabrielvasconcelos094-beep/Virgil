@@ -14,6 +14,7 @@ O leitor rola um `LazyColumn`. O modo Página precisa dividir o capítulo em tel
 - **Cartão de consulta:** a página sobe o necessário para a palavra tocada ficar acima dele.
 
 ## Limites conhecidos
-- Estilo "Substituir" muda o comprimento do texto da palavra tocada; se isso criar uma linha a mais, a última linha da página pode ficar cortada até a seleção ser limpa (previsto pela análise, não coberto por teste).
+- Nas páginas, o estilo "Substituir" aparece como balão: trocar o texto da palavra refaria as linhas de uma página já medida. O estilo da palavra tocada usa só cor, fundo e sublinhado (sem negrito), pela mesma razão; um teste confere que tocar numa palavra não muda a altura da página em nenhum dos quatro estilos.
+- Troca Rolagem ↔ Página: a posição é convertida por offset; a rolagem a conta em pixels, então a volta aceita 32 caracteres de tolerância (`SlackChars`). Testado: página 5/11 → rolagem → página 5/11.
 - A última linha de cada página, em texto justificado, não é justificada (o Compose não justifica a última linha de um trecho).
-- Nenhuma medição em aparelho real: o tempo de paginação citado nos relatórios é de JVM no host.
+- Nenhuma medição em aparelho real: o tempo de paginação citado nos relatórios é de JVM no host. Com a página deslocada para cima (cartão de consulta aberto) a primeira linha pode chegar ao topo da tela, possivelmente sob um recorte de tela (notch); não verificado.

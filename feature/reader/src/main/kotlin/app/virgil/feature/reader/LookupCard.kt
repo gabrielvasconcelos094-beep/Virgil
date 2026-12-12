@@ -132,8 +132,7 @@ internal fun LookupCard(
                 // edição rápida da marca: o que a palavra tem de difícil para quem lê
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = Spacing.sm, end = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    MarkKind.entries.forEach { k -> QuietChip(k.labelPt, mark == k) { onMark(k) } }
-                    QuietChip("Já sei", false, onClick = onKnown)
+                    MarkKind.entries.forEach { k -> QuietChip(k.labelPt, mark == k, compact = true) { onMark(k) } }
                 }
             }
             Row(Modifier.padding(top = Spacing.sm, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -152,6 +151,8 @@ internal fun LookupCard(
                     TonalButton(if (speech.playing) "Parar" else "Ouvir", onClick = speech.onPlay, icon = if (speech.playing) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp, compact = true)
                 }
                 Spacer(Modifier.weight(1f))
+                // "Já sei" fica na linha de baixo, junto das ações: a edição da marca ocupa uma linha só
+                if (l.selection.kind == SelectionKind.Word && l.saved) QuietChip("Já sei", false, compact = true, onClick = onKnown)
                 IconButton(onClick = { clipboard.setText(AnnotatedString(l.text)) }) { Icon(Icons.Outlined.ContentCopy, "Copiar texto", tint = Virgil.colors.textSecondary) }
             }
             speech?.let { VoiceNotice(it) }

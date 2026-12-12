@@ -42,8 +42,14 @@ fun imageSlotPx(density: Density, heightPx: Int): Int {
 class Page(val fragments: List<PageFragment>, /** Offset, no capítulo, do primeiro caractere da página. */ val startOffset: Int)
 
 class PageLayout(val pages: List<Page>) {
-    /** Índice da página que contém o offset do capítulo (a última cujo início não passa dele). */
-    fun pageContaining(offset: Int): Int {
+    /**
+     * Índice da página que contém o offset do capítulo (a última cujo início não passa dele).
+     * [slack] absorve o arredondamento de quem conta a posição em pixels (a rolagem): o topo da tela cai, no máximo,
+     * alguns caracteres antes do início da página que se estava lendo.
+     */
+    fun pageContaining(offset: Int, slack: Int = 0): Int = pageAt(offset + slack)
+
+    private fun pageAt(offset: Int): Int {
         if (pages.isEmpty()) return 0
         var lo = 0
         var hi = pages.lastIndex

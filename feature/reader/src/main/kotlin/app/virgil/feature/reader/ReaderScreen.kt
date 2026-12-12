@@ -95,6 +95,7 @@ import app.virgil.core.model.ReadingPreferences
 import app.virgil.engine.books.BookStore
 import app.virgil.engine.translation.Translator
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 
 @Composable
@@ -227,6 +228,8 @@ private fun ReaderScreen(
         if (paged) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
+            // a primeira leitura é a da lista ainda no lugar antigo (troca de modo, capítulo novo): só vale o que vem depois
+            .drop(1)
             .filter { state.scrollTarget == null }
             .collect { (index, offset) ->
                 if (index == 0) { vm.onVisible(0, 0f); return@collect }
