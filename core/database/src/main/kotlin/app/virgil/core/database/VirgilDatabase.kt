@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import app.virgil.core.database.dao.AnalysisDao
 import app.virgil.core.database.dao.BookDao
+import app.virgil.core.database.dao.ChapterAudioDao
 import app.virgil.core.database.dao.ModelDao
 import app.virgil.core.database.dao.ProfileDao
 import app.virgil.core.database.dao.ReviewDao
@@ -15,6 +16,7 @@ import app.virgil.core.database.dao.TranslationCacheDao
 import app.virgil.core.database.dao.VocabularyDao
 import app.virgil.core.database.entity.BookEntity
 import app.virgil.core.database.entity.BookmarkEntity
+import app.virgil.core.database.entity.ChapterAudioEntity
 import app.virgil.core.database.entity.ChapterDifficultyEntity
 import app.virgil.core.database.entity.ChapterEntity
 import app.virgil.core.database.entity.DifficultyAnalysisEntity
@@ -30,17 +32,18 @@ import app.virgil.core.database.entity.TranslationCacheEntity
 import app.virgil.core.database.entity.VocabularyEntity
 
 @Database(
-    version = 3,
+    version = 4,
     exportSchema = true,
     entities = [
         BookEntity::class, ChapterEntity::class, TocEntryEntity::class, ReadingPositionEntity::class,
         BookmarkEntity::class, VocabularyEntity::class, LookupHistoryEntity::class, TranslationCacheEntity::class,
         ReviewCardEntity::class, ReviewLogEntity::class, ReadingSessionEntity::class, InstalledModelEntity::class,
-        LanguageProfileEntity::class, DifficultyAnalysisEntity::class, ChapterDifficultyEntity::class,
+        LanguageProfileEntity::class, DifficultyAnalysisEntity::class, ChapterDifficultyEntity::class, ChapterAudioEntity::class,
     ],
     // v2: books.analysis_error (motivo de falha da análise de dificuldade).
     // v3: vocabulary.mark_kind (o que o leitor não sabe da palavra marcada: significado ou pronúncia).
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+        // v4: chapter_audio (áudios de capítulo gerados no aparelho).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class VirgilDatabase : RoomDatabase() {
     abstract fun books(): BookDao
@@ -51,6 +54,7 @@ abstract class VirgilDatabase : RoomDatabase() {
     abstract fun models(): ModelDao
     abstract fun profiles(): ProfileDao
     abstract fun analysis(): AnalysisDao
+    abstract fun chapterAudio(): ChapterAudioDao
 
     companion object {
         const val NAME = "virgil.db"

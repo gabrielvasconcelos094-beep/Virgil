@@ -123,3 +123,31 @@ class TtsCoreTest {
         if (!out.exists()) assertThat(File(out.path + ".part").let { !it.exists() || Wav.info(it).sampleRate == 16_000 }).isTrue()
     }
 }
+
+class VoiceCatalogTest {
+    @org.junit.Test fun `catalogo cobre cinco idiomas, sem italiano, com arquivos fixados e licenca nao comercial declarada`() {
+        assertThat(VoiceCatalog.all).hasSize(5)
+        assertThat(VoiceCatalog.forLanguage(Language.IT)).isNull()
+        VoiceCatalog.all.forEach { m ->
+            assertThat(m.files.map { it.path }).containsExactly("onnx/model.onnx", "vocab.json", "config.json")
+            assertThat(m.files.all { it.sha256.length == 64 && it.url!!.contains("/resolve/") && !it.url!!.contains("/main/") }).isTrue()
+            assertThat(m.license).isEqualTo("CC-BY-NC-4.0")
+            assertThat(m.licenseNotice).contains("não comercial")
+        }
+        assertThat(VoiceCatalog.all.map { it.id }.toSet()).hasSize(5)
+    }
+
+    /** Se os arquivos reais estiverem à mão (VIRGIL_TEST_TTS_DIR), o catálogo tem de bater byte a byte com eles. */
+    @org.junit.Test fun `hashes do catalogo conferem com os arquivos baixados`() {
+        val dir = System.getProperty("virgil.test.tts.dir")?.let(::File)
+        org.junit.Assume.assumeTrue(dir != null)
+        val codes = mapOf(Language.EN_GB to "eng", Language.FR to "fra", Language.DE to "deu", Language.ES to "spa", Language.PT_BR to "por")
+        for ((lang, code) in codes) {
+            VoiceCatalog.forLanguage(lang)!!.files.forEach { f ->
+                val local = File(dir, "$code/${f.path}")
+                assertThat(local.length()).isEqualTo(f.sizeBytes)
+                assertThat(app.virgil.core.modelpack.sha256Hex(local)).isEqualTo(f.sha256)
+            }
+        }
+    }
+}

@@ -205,3 +205,50 @@ interface AnalysisDao {
     @Upsert
     suspend fun upsert(entity: DifficultyAnalysisEntity)
 }
+
+/** Linha da biblioteca de áudios: o áudio com o nome do livro e do capítulo. */
+data class ChapterAudioRow(
+    val id: Long,
+    @androidx.room.ColumnInfo(name = "book_id") val bookId: Long,
+    @androidx.room.ColumnInfo(name = "chapter_index") val chapterIndex: Int,
+    val engine: String,
+    @androidx.room.ColumnInfo(name = "voice_id") val voiceId: String,
+    val language: String,
+    @androidx.room.ColumnInfo(name = "file_path") val filePath: String,
+    @androidx.room.ColumnInfo(name = "size_bytes") val sizeBytes: Long,
+    @androidx.room.ColumnInfo(name = "duration_ms") val durationMs: Long,
+    @androidx.room.ColumnInfo(name = "created_at") val createdAt: Long,
+    @androidx.room.ColumnInfo(name = "book_title") val bookTitle: String,
+    @androidx.room.ColumnInfo(name = "chapter_title") val chapterTitle: String?,
+)
+
+@Dao
+interface ChapterAudioDao {
+    @Upsert
+    suspend fun upsert(audio: app.virgil.core.database.entity.ChapterAudioEntity): Long
+
+    @Query("SELECT * FROM chapter_audio WHERE id = :id")
+    suspend fun get(id: Long): app.virgil.core.database.entity.ChapterAudioEntity?
+
+    @Query("SELECT * FROM chapter_audio WHERE book_id = :bookId AND chapter_index = :chapter AND engine = :engine")
+    suspend fun find(bookId: Long, chapter: Int, engine: String): app.virgil.core.database.entity.ChapterAudioEntity?
+
+    @Query("SELECT * FROM chapter_audio WHERE book_id = :bookId ORDER BY chapter_index, engine")
+    fun observeForBook(bookId: Long): Flow<List<app.virgil.core.database.entity.ChapterAudioEntity>>
+
+    @Query("SELECT * FROM chapter_audio WHERE book_id = :bookId")
+    suspend fun forBook(bookId: Long): List<app.virgil.core.database.entity.ChapterAudioEntity>
+
+    @Query(
+        "SELECT a.id, a.book_id, a.chapter_index, a.engine, a.voice_id, a.language, a.file_path, a.size_bytes, a.duration_ms, a.created_at, " +
+            "b.title AS book_title, c.title AS chapter_title FROM chapter_audio a JOIN books b ON b.id = a.book_id " +
+            "LEFT JOIN chapters c ON c.book_id = a.book_id AND c.chapter_index = a.chapter_index ORDER BY b.title, a.chapter_index, a.engine",
+    )
+    fun observeLibrary(): Flow<List<ChapterAudioRow>>
+
+    @Query("SELECT COALESCE(SUM(size_bytes), 0) FROM chapter_audio")
+    fun observeTotalBytes(): Flow<Long>
+
+    @Query("DELETE FROM chapter_audio WHERE id = :id")
+    suspend fun delete(id: Long)
+}

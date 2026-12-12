@@ -282,3 +282,27 @@ data class ChapterDifficultyEntity(
     val score: Float,
     @ColumnInfo(name = "metrics_json") val metricsJson: String,
 )
+
+/**
+ * Áudio de capítulo gerado no aparelho. Um por capítulo e por motor ("system" = voz do sistema, "mms" = voz neural).
+ * O arquivo fica em files/audio/[filePath]; apagar a linha e o arquivo nunca toca no texto do capítulo.
+ */
+@Entity(
+    tableName = "chapter_audio",
+    foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["book_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["book_id", "chapter_index", "engine"], unique = true)],
+)
+data class ChapterAudioEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "book_id") val bookId: Long,
+    @ColumnInfo(name = "chapter_index") val chapterIndex: Int,
+    val engine: String,
+    /** Voz usada: nome da voz do sistema ou id do pacote de voz neural. */
+    @ColumnInfo(name = "voice_id") val voiceId: String,
+    val language: String,
+    /** Relativo a filesDir/audio. */
+    @ColumnInfo(name = "file_path") val filePath: String,
+    @ColumnInfo(name = "size_bytes") val sizeBytes: Long,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)

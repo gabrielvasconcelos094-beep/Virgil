@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     api(project(":core:model"))
+    api(project(":core:modelpack"))
     implementation(project(":core:text"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)

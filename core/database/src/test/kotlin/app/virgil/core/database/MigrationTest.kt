@@ -3,6 +3,7 @@ package app.virgil.core.database
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import app.virgil.core.database.entity.ChapterAudioEntity
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -85,6 +86,45 @@ class MigrationTest {
         // marcar de novo uma palavra conhecida a traz de volta
         room.vocabulary().setMark(row.id, "Meaning", 7)
         assertThat(room.vocabulary().observeMarks("en-GB").first()).hasSize(1)
+        room.close()
+    }
+
+    /** Banco v3 (esquema exportado) → v4: livros e posição intactos; a tabela de áudios nasce vazia e respeita as regras de exclusão. */
+    @Test fun `v3 para v4 cria chapter_audio, apagar audio preserva o capitulo e apagar o livro leva os audios`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v3.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/3.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL(
+                "INSERT INTO books (title, author, language, language_variant, format, storage_dir, cover_path, content_hash, file_size, publisher, description, published_date, chapter_count, total_chars, added_at, last_opened_at, finished_at, progress, analysis_state, analysis_error) " +
+                    "VALUES ('Candide', 'Voltaire', 'fr', NULL, 'EPUB', 'x', NULL, 'h', 1, NULL, NULL, NULL, 2, 10, 0, NULL, NULL, 0.1, 'Done', NULL)",
+            )
+            db.execSQL("INSERT INTO chapters (book_id, chapter_index, title, content_path, start_char, char_count, word_count) VALUES (1, 0, 'Chapitre premier', 'c0', 0, 5, 1)")
+            db.version = 3
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        assertThat(room.books().get(1)!!.title).isEqualTo("Candide")
+        assertThat(room.chapterAudio().observeLibrary().first()).isEmpty()
+        val a = ChapterAudioEntity(bookId = 1, chapterIndex = 0, engine = "mms", voiceId = "voz-mms-fr", language = "fr", filePath = "1/0-mms.wav", sizeBytes = 1000, durationMs = 5000, createdAt = 1)
+        val id = room.chapterAudio().upsert(a)
+        room.chapterAudio().upsert(a.copy(id = 0, engine = "system", voiceId = "x-fr", filePath = "1/0-system.wav", sizeBytes = 500))
+        val lib = room.chapterAudio().observeLibrary().first()
+        assertThat(lib.map { it.engine }).containsExactly("mms", "system")
+        assertThat(lib.first().chapterTitle).isEqualTo("Chapitre premier")
+        assertThat(room.chapterAudio().observeTotalBytes().first()).isEqualTo(1500)
+        room.chapterAudio().delete(id)
+        assertThat(room.chapterAudio().find(1, 0, "mms")).isNull()
+        assertThat(room.books().chapters(1)).hasSize(1)                       // o capítulo (texto) continua
+        room.books().delete(1)
+        assertThat(room.chapterAudio().observeLibrary().first()).isEmpty()    // o livro leva os áudios em cascata
         room.close()
     }
 }
