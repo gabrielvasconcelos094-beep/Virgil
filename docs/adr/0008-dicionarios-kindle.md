@@ -40,10 +40,29 @@ tradução e um dicionário dentro do app. Amostra analisada: *Dicionário Moder
    na mesma ficha (sem duplicar nem contar nova consulta).
 
 ## Limites conhecidos
-- Só MOBI/AZW sem DRM (não há leitor de StarDict/DSL/EPUB-dicionário).
+- MOBI/AZW clássico e EPUB no formato de dicionário do Kindle, sem DRM (não há leitor de StarDict/DSL; KF8/AZW3 puro é recusado com mensagem).
 - O texto do verbete é mostrado como o dicionário o escreveu (inclui a pronúncia do próprio dicionário, que
   pode usar símbolos diferentes do IPA do Wiktionary mostrado pelo Virgil).
-- Imagens dentro dos verbetes são descartadas. A importação roda no escopo do app (não é um serviço em
+- A importação roda no escopo do app (não é um serviço em
   primeiro plano): se o Android encerrar o processo no meio, a importação é descartada e deve ser repetida.
 - Dedução aproximada de forma base existe só para inglês.
 - Direitos autorais: dicionários comerciais são do usuário; o Virgil não os distribui nem os envia a lugar algum.
+
+## Adendo da 0.4: imagens e EPUB
+- **Imagens (MOBI):** `<img recindex="N">` aponta para o registro `primeiraImagem + N − 1` (campo em 0x6C do
+  registro 0; 0 ou 0xFFFFFFFF = sem imagens). Só as imagens **referenciadas pelos verbetes** são gravadas, na tabela
+  `images` do próprio SQLite do dicionário; o tipo vem da assinatura dos bytes (GIF/PNG/JPEG/BMP), então registros
+  RESC, fontes e lixo são ignorados. Imagens acima de 1 MB não são gravadas (limite de leitura de uma linha do
+  SQLite no Android) e o marcador some do texto. Um MOBI KF8 puro (versão 8) é recusado com mensagem clara.
+- **Exibição:** imagens baixas (≤ 48 px, glifos de pronúncia) ficam na linha do texto; figuras maiores entram como
+  bloco entre trechos de texto (altura de linha fixa do estilo impediria o texto de abrir espaço). Decodificação
+  fora da thread principal, com amostragem reduzida e cache LRU; sobre o modo escuro as imagens ficam num suporte
+  cor de papel (elas são feitas para fundo claro).
+- **EPUB:** reconhecido pelos primeiros bytes (zip + `mimetype`), não pela extensão. Lê container → OPF → spine,
+  `idx:entry`/`idx:orth`/`idx:iform` e o idioma em `x-metadata` (`DictionaryInLanguage`/`OutLanguage`, com
+  `dc:language` de reserva). Referências cruzadas (`href="arq#id"`) são resolvidas em duas passagens; as imagens
+  (caminhos do zip) ganham ids sequenciais e passam a usar o mesmo `recindex` do MOBI. Recusa: DRM (`encryption.xml`
+  com algoritmo que não seja ofuscação de fontes) e EPUB sem `idx:entry` — não se adivinham palavras de um livro comum.
+- **Validação:** o importador de EPUB foi escrito conforme o formato documentado e testado com EPUBs sintéticos;
+  **não foi validado contra o arquivo real do usuário** (o anexo não chegou à sessão). Um arquivo único muito grande
+  é carregado como DOM em memória, o que é uma limitação em aparelhos com pouca RAM.
