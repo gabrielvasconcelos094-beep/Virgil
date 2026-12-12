@@ -19,8 +19,9 @@ tradução e um dicionário dentro do app. Amostra analisada: *Dicionário Moder
 - Há entradas sem tag 1: são nós intermediários do índice e são ignoradas.
 
 ## Decisões
-1. **Leitor próprio em Kotlin** (`engine:dictionary`), escrito a partir da especificação do formato. A leitura
-   do KindleUnpack (GPL) serviu só para entender o formato; nenhum código foi copiado.
+1. **Leitor próprio em Kotlin** (`engine:dictionary`). O comportamento documentado do KindleUnpack (GPL) foi a
+   referência do formato (TAGX, ORDT, regras de flexão); o código Kotlin foi escrito do zero, sem copiar trechos,
+   e conferido contra o dicionário real (ver relatório 0.3).
 2. **Um arquivo SQLite por dicionário** (`files/dictionaries/<id>.db`): remover = apagar o arquivo, sem migrar o
    banco principal. Tabelas `entries` (chave normalizada, HTML), `forms` (forma → verbete) e `meta`.
 3. **Descompressão em arquivo temporário**, nunca o texto inteiro em memória (dicionários grandes passam de 100 MB).
@@ -32,8 +33,11 @@ tradução e um dicionário dentro do app. Amostra analisada: *Dicionário Moder
    próprio dicionário → *(só inglês)* dedução aproximada da forma base por sufixos, **sempre rotulada**
    "forma base provável". Sem verbete, nada é mostrado — nunca se inventa definição.
 7. **UX:** o verbete aparece imediatamente no cartão. Por padrão ("Dicionário antes da IA") uma palavra com
-   verbete não chama o modelo; o botão "Traduzir no contexto (IA)" roda o modelo sob demanda. Desligável.
-8. **Vocabulário:** sem tradução da IA, a ficha guarda o resumo do verbete (texto do dicionário, truncado).
+   verbete **exato ou flexão registrada** não chama o modelo (uma dedução aproximada nunca dispensa o modelo —
+   é justamente a palavra que o dicionário não tem); o botão "Traduzir no contexto (IA)" roda o modelo sob demanda. Desligável.
+8. **Vocabulário:** sem tradução da IA, a ficha guarda as traduções que o dicionário marca (`lang="pt"`) ou, se
+   não houver marcação, o texto do verbete truncado. Quando a IA responde depois, ela **substitui** essa tradução
+   na mesma ficha (sem duplicar nem contar nova consulta).
 
 ## Limites conhecidos
 - Só MOBI/AZW sem DRM (não há leitor de StarDict/DSL/EPUB-dicionário).

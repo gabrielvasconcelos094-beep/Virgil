@@ -63,7 +63,7 @@ private fun styled(hit: DictionaryHit, linkColor: androidx.compose.ui.graphics.C
         for (sp in rt.spans) when (sp.style) {
             RichText.Style.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Bold), sp.start, sp.end)
             RichText.Style.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), sp.start, sp.end)
-            RichText.Style.Link -> Unit
+            RichText.Style.Link, RichText.Style.Lang -> Unit
         }
         for (l in links) {
             addLink(
@@ -80,7 +80,10 @@ private fun styled(hit: DictionaryHit, linkColor: androidx.compose.ui.graphics.C
 /** Tradução gravada no vocabulário: a da IA quando existe; senão, o resumo do verbete do dicionário importado (nunca inventada). */
 internal fun savedTranslation(l: LookupUi): String? {
     (l.translation as? TranslationUi.Ready)?.let { return it.text }
-    val hit = l.dictionary.firstOrNull() ?: return null
+    val hit = l.dictionary.firstOrNull { !it.approximate } ?: l.dictionary.firstOrNull() ?: return null
+    // Dicionários que marcam as traduções (lang="pt") dão fichas mais limpas: só as traduções, sem pronúncia nem rótulos.
+    val glosses = hit.body.spans.filter { it.style == RichText.Style.Lang }.map { hit.body.text.substring(it.start, it.end).trim() }.filter { it.isNotEmpty() }.distinct()
+    if (glosses.isNotEmpty()) return glosses.take(6).joinToString("; ").take(240)
     val body = hit.body.text.removePrefix(hit.headword).trim().replace('\n', ' ')
     return body.take(240).takeIf { it.isNotBlank() }
 }

@@ -7,8 +7,9 @@
 - **Consulta instantânea e offline:** ao tocar numa palavra, o verbete aparece no cartão antes de qualquer
   tradução; formas flexionadas (*went*, *mice*, *abandoned*) levam ao verbete certo. Referências cruzadas do
   dicionário ("pret. de *to lose*") são tocáveis.
-- **Dicionário antes da IA** (ligado por padrão): palavra com verbete → resposta só do dicionário, sem carregar
-  o modelo; "Traduzir no contexto (IA)" roda o modelo quando você quiser. Frases e parágrafos continuam usando o modelo.
+- **Dicionário antes da IA** (ligado por padrão; desligue em Configurações → Dicionários): palavra com verbete
+  exato (ou flexão registrada no dicionário) → resposta só do dicionário, sem carregar o modelo; se a forma base
+  foi apenas deduzida, o verbete aparece rotulado "forma base provável" e o modelo roda normalmente; "Traduzir no contexto (IA)" roda o modelo quando você quiser. Frases e parágrafos continuam usando o modelo.
 - Funciona no leitor e nos modos Frase/Parágrafo.
 
 ## Verificado (testes automatizados)
@@ -19,8 +20,10 @@ teste ativado por `VIRGIL_TEST_MOBI`):
 - Importação ponta a ponta e consultas conferidas (abacus → ábaco, lost → perdido).
 Sem o arquivo real, um dicionário Kindle mínimo montado nos testes cobre: leitura, recusa de arquivo inválido
 e de DRM, importação sem restos em caso de falha, caixa/homógrafos, ativar/desativar/remover, referências
-cruzadas, regras de flexão, conversão do HTML e o fluxo completo na tela do leitor (captura em
-`app/build/outputs/roborazzi/leitor-dicionario.png`).
+cruzadas, regras de flexão, conversão do HTML, o fluxo completo na tela do leitor (o modelo é chamado para uma
+forma só deduzida e **não** é chamado para verbete exato; "Traduzir no contexto" substitui a tradução na mesma ficha,
+sem duplicar) e o modo Frase com dicionário (a tradução da unidade retoma depois da consulta). Capturas em
+`app/build/outputs/roborazzi/leitor-dicionario*.png`.
 
 ## Medido (somente no computador de desenvolvimento, JVM)
 - Importação do dicionário de 3 MB: ~0,6–0,9 s; banco resultante ~15,9 MB.
@@ -31,3 +34,6 @@ ao modelo de tradução (segundos) é de ordens de grandeza, mas isso não foi m
 ## Limites
 Veja o [ADR-0008](adr/0008-dicionarios-kindle.md) (apenas MOBI/AZW sem DRM; sem imagens; importação não
 sobrevive se o Android encerrar o app; dedução aproximada só para inglês). Nada foi executado em aparelho físico.
+
+## APK
+`dist/Virgil-0.3.0.apk` (versionCode 3, versionName 0.3.0, assinado com a chave de depuração) — SHA-256 `fa26dec44a17b50977721b609434d1de2daacca8ca91119fa9aa0e562f0de3e4`.

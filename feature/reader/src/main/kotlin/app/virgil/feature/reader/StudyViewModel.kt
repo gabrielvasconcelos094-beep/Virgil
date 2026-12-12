@@ -96,6 +96,7 @@ class StudyViewModel(
     private var lookupJob: Job? = null
     private var ipaJob: Job? = null
     private var dictJob: Job? = null
+    private var savedLookup: Pair<TextSelection, Long>? = null
     /** Traduções já obtidas nesta sessão (o cache persistente fica no motor). */
     private val done = HashMap<String, String>()
     private val position = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -283,6 +284,7 @@ class StudyViewModel(
         val showIpa = ipa != null && prefs.value?.speech?.showIpa != false
         prefetchJob?.cancel()
         lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
+        savedLookup = null
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }
         if (prefs.value?.speech?.autoPlay != false) say(term, speechId)
@@ -301,7 +303,7 @@ class StudyViewModel(
                 val hits = runCatching { dictionary.lookup(language, term) }.getOrDefault(emptyList())
                 _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: st.lookup) }
                 if (_state.value.lookup?.selection != sel) return@launch
-                if (dictionaryFirst && hits.isNotEmpty()) {
+                if (dictionaryFirst && hits.any { !it.approximate }) {
                     _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
                     if (prefs.value?.autoSaveLookups == true) saveWord()
                 } else beginWordTranslation(sel, term, context, s.chapterIndex)
@@ -341,7 +343,11 @@ class StudyViewModel(
                     is TranslationEvent.Failed -> TranslationUi.Failed(ev.message)
                 }
                 _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = ui) ?: st.lookup) }
-                if (ev is TranslationEvent.Done && prefs.value?.autoSaveLookups == true) saveWord()
+                if (ev is TranslationEvent.Done) {
+                    val saved = savedLookup
+                    if (saved != null && saved.first == sel) vocabulary.setTranslation(saved.second, ev.text)
+                    else if (prefs.value?.autoSaveLookups == true) saveWord()
+                }
             }
             // A consulta da palavra pode ter interrompido a tradução da unidade: retoma.
             if (_state.value.translation !is TranslationUi.Ready) translateCurrent()
@@ -370,11 +376,12 @@ class StudyViewModel(
         val block = doc?.blocks?.getOrNull(u.blockIndex) ?: return
         val sentenceTranslation = if (mode == StudyMode.Sentence) (s.translation as? TranslationUi.Ready)?.text else null
         viewModelScope.launch {
-            vocabulary.saveLookup(
+            val id = vocabulary.saveLookup(
                 term = l.text, language = book.language ?: Language.EN_GB, kind = SelectionKind.Word,
                 translation = savedTranslation(l), sentence = l.context, sentenceTranslation = sentenceTranslation,
                 bookId = book.book.id, chapterIndex = s.chapterIndex, charOffset = block.start + u.start + l.selection.start,
             )
+            savedLookup = l.selection to id
             _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: st.lookup) }
         }
     }

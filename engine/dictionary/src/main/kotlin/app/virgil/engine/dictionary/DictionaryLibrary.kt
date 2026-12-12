@@ -26,11 +26,16 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
     private val lock = Any()
     private val open = LinkedHashMap<String, DictionaryStore>()
 
-    init { root.mkdirs(); refresh() }
-
-    /** Relê a pasta (também limpa restos de importações interrompidas). */
-    fun refresh() {
+    init {
+        root.mkdirs()
+        // Restos de uma importação interrompida (processo encerrado): só no início, nunca durante uma importação.
         root.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        File(cacheDir, "dictionary-import").listFiles()?.forEach { it.delete() }
+        refresh()
+    }
+
+    /** Relê a pasta de dicionários. */
+    fun refresh() {
         val list = root.listFiles { f -> f.name.endsWith(".db") }.orEmpty().mapNotNull { f ->
             runCatching { store(f.nameWithoutExtension).readMeta() }.getOrNull()
         }.sortedBy { it.importedAt }

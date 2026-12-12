@@ -113,6 +113,8 @@ class ReaderViewModel(
     private var translateJob: Job? = null
     private var ipaJob: Job? = null
     private var dictJob: Job? = null
+    /** Entrada de vocabulário já gravada para a consulta aberta (seleção → id). */
+    private var savedLookup: Pair<TextSelection, Long>? = null
 
     /** Id do que está sendo falado agora (null = silêncio). */
     val speaking: StateFlow<String?> = speech?.speaking ?: MutableStateFlow(null)
@@ -322,6 +324,7 @@ class ReaderViewModel(
             segmenter.sentenceAround(block.text, sel.start, sel.end).let { block.text.substring(it.first, it.last + 1) }
         } else null
         translateJob?.cancel()
+        savedLookup = null
         val available = translator?.status?.value.let { it != null && it !is EngineStatus.NoModel && it !is EngineStatus.Unsupported }
         val initial = when {
             !translate -> TranslationUi.Working
@@ -357,7 +360,7 @@ class ReaderViewModel(
                 val hits = runCatching { dictionary.lookup(language, text) }.getOrDefault(emptyList())
                 _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: s.lookup) }
                 if (_state.value.lookup?.selection != sel) return@launch
-                if (dictionaryFirst && hits.isNotEmpty()) {
+                if (dictionaryFirst && hits.any { !it.approximate }) {
                     _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
                     if (prefs.value?.autoSaveLookups == true) saveSelection()
                 } else beginTranslation(sel, text, context, translate)
@@ -408,8 +411,11 @@ class ReaderViewModel(
                 }
                 _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = ui) ?: s.lookup) }
                 // Salvamento automático no vocabulário (desativável nas Configurações).
-                if (ev is TranslationEvent.Done && (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) && prefs.value?.autoSaveLookups == true) {
-                    saveSelection()
+                if (ev is TranslationEvent.Done && (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression)) {
+                    val saved = savedLookup
+                    // Já salva com o resumo do dicionário: a tradução da IA a substitui (sem nova contagem de consulta).
+                    if (saved != null && saved.first == sel) vocabulary.setTranslation(saved.second, ev.text)
+                    else if (prefs.value?.autoSaveLookups == true) saveSelection()
                 }
             }
         }
@@ -455,11 +461,12 @@ class ReaderViewModel(
         if (l.selection.kind != SelectionKind.Word && l.selection.kind != SelectionKind.Expression) return
         val block = _state.value.doc?.blocks?.getOrNull(l.selection.blockIndex) ?: return
         viewModelScope.launch {
-            vocabulary.saveLookup(
+            val id = vocabulary.saveLookup(
                 term = l.text, language = book.language ?: Language.EN_GB, kind = l.selection.kind,
                 translation = savedTranslation(l), sentence = l.context, sentenceTranslation = null,
                 bookId = book.book.id, chapterIndex = _state.value.chapterIndex, charOffset = block.start + l.selection.start,
             )
+            savedLookup = l.selection to id
             _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: s.lookup) }
         }
     }

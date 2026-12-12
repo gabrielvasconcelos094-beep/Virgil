@@ -89,6 +89,12 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
         )
     }
 
+    /** Troca só a tradução (usada quando a IA responde depois de uma entrada salva com o resumo do dicionário). */
+    suspend fun setTranslation(id: Long, translation: String) {
+        val e = db.vocabulary().get(id) ?: return
+        db.vocabulary().update(e.copy(translation = translation.trim(), updatedAt = clock()))
+    }
+
     suspend fun setState(id: Long, state: LearningState) = db.vocabulary().setState(id, state.name, clock())
     suspend fun delete(id: Long) = db.vocabulary().delete(id)
 }

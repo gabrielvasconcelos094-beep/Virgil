@@ -222,7 +222,26 @@ class ReaderTest {
         assertThat(saved.single().translation).isEqualTo("respondeu")
     }
 
-    /** Dicionário importado: a palavra é respondida na hora, sem chamar o modelo; a IA fica a um toque. */
+    private fun miniLibrary(): app.virgil.engine.dictionary.DictionaryLibrary {
+        val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder(), tmp.newFolder())
+        val bytes = MiniMobi.build(
+            "Mini EN-PT / Teste", 9, 0x16,
+            listOf(
+                MiniMobi.Word("Bennet", "[ˈbɛnɪt] <i>n.</i> <span lang=\"pt\">sobrenome</span>; <span lang=\"pt\">família Bennet</span>"),
+                MiniMobi.Word("reply", "<i>v.</i> responder; <i>n.</i> resposta"),
+            ),
+        )
+        runBlocking { lib.import("mini.mobi") { java.io.ByteArrayInputStream(bytes) } }
+        assertThat(lib.dictionaries.value).hasSize(1)
+        return lib
+    }
+
+    /**
+     * Dicionário importado no leitor:
+     *  - "replied" só tem dedução aproximada → o modelo roda e o rótulo "forma base provável" aparece;
+     *  - "Bennet" tem verbete exato → o modelo NÃO roda; a ficha guarda as traduções marcadas do dicionário;
+     *    "Traduzir no contexto (IA)" roda o modelo e SUBSTITUI a tradução na mesma ficha (sem duplicar).
+     */
     @Test fun dicionarioImportadoResponderAntesDaIA() {
         val log = java.util.Collections.synchronizedList(mutableListOf<String>())
         val fake = object : Translator by FakeTranslator() {
@@ -232,10 +251,7 @@ class ReaderTest {
                 emit(TranslationEvent.Done("respondeu-ia", fromCache = false, millis = 5))
             }
         }
-        val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder("dicts"), tmp.newFolder("dcache"))
-        val bytes = MiniMobi.build("Mini EN-PT / Teste", 9, 0x16, listOf(MiniMobi.Word("reply", "<i>v.</i> responder; <i>n.</i> resposta")))
-        runBlocking { lib.import("mini.mobi") { java.io.ByteArrayInputStream(bytes) } }
-        assertThat(lib.dictionaries.value).hasSize(1)
+        val lib = miniLibrary()
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -252,15 +268,60 @@ class ReaderTest {
         compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.42f, height / 2f))
         }
-        // "replied" não consta no dicionário: a forma base é deduzida e SINALIZADA como aproximada.
         compose.waitUntil(5_000) { compose.onAllNodesWithText("reply v. responder; n. resposta").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("forma base provável (deduzida, não consta no dicionário)").assertIsDisplayed()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
-        assertThat(log).isEmpty()                                   // o modelo não foi chamado
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario.png")
-        compose.onNodeWithText("Traduzir no contexto (IA)").performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu-ia").fetchSemanticsNodes().isNotEmpty() }
-        assertThat(log).containsExactly("traducao:replied")
+        assertThat(log).containsExactly("traducao:replied")          // aproximado → o modelo é necessário
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-aproximado.png")
+
+        log.clear()
+        compose.onAllNodesWithText("Mr. Bennet replied that he had not.")[0].performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height / 2f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Bennet [ˈbɛnɪt] n. sobrenome; família Bennet").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario.png")
+        assertThat(log).isEmpty()                                     // verbete exato → modelo não chamado
+        fun rows() = runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }
+        compose.waitUntil(5_000) { rows().size == 2 }
+        assertThat(rows().first { it.term == "Bennet" }.translation).isEqualTo("sobrenome; família Bennet")
+
+        compose.onNodeWithText("Traduzir no contexto (IA)").performTouchInput { click() }
+        awaitMain { rows().first { it.term == "Bennet" }.translation == "respondeu-ia" }
+        assertThat(log).containsExactly("traducao:Bennet")
+        assertThat(rows()).hasSize(2)                                  // a mesma ficha foi atualizada
+        assertThat(rows().first { it.term == "Bennet" }.lookup_count).isEqualTo(1)
+        lib.close()
+    }
+
+    /** Modo Frase com dicionário: palavra com verbete → Skipped, o modelo só traduz a unidade, e a unidade retoma. */
+    @Test fun modoFraseComDicionario() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        val block = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
+        val tr = EchoTranslator()
+        val lib = miniLibrary()
+        val vm = app.virgil.feature.reader.StudyViewModel(
+            bookId, app.virgil.feature.reader.StudyMode.Sentence, 0, block.start, store, VocabularyRepository(db),
+            PreferencesRepository(PreferencesStore(ctx)), tr, null, null, lib,
+        )
+        awaitMain { vm.state.value.unit?.text == "Mr. Bennet replied that he had not." }
+        awaitMain { vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
+        val before = tr.requests.map { it.text }.toList()
+        vm.tapWord(4)                                                   // "Bennet"
+        awaitMain { vm.state.value.lookup?.translation == app.virgil.feature.reader.TranslationUi.Skipped }
+        assertThat(vm.state.value.lookup!!.dictionary.single().headword).isEqualTo("Bennet")
+        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
+        assertThat(tr.requests.map { it.text }).containsAtLeastElementsIn(before)
+        vm.closeLookup()
+        awaitMain { vm.state.value.lookup == null && vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
+        // IA sob demanda
+        vm.tapWord(4)
+        awaitMain { vm.state.value.lookup?.translation == app.virgil.feature.reader.TranslationUi.Skipped }
+        vm.translateInContext()
+        awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready }
+        assertThat(tr.requests.count { it.kind == app.virgil.core.model.SelectionKind.Word }).isEqualTo(1)
         lib.close()
     }
 
