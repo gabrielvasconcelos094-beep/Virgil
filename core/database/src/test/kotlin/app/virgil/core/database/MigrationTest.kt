@@ -49,4 +49,42 @@ class MigrationTest {
         assertThat(room.books().observeNeedingAnalysis(2).first()).containsExactly(1L)
         room.close()
     }
+
+    /** Cria o banco exatamente como a versão 2 (esquema exportado) e abre com a versão atual. */
+    @Test fun `v2 para v3 mantem o vocabulario e marca as palavras existentes como significado`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v2.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/2.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL(
+                "INSERT INTO vocabulary (term, term_key, lemma, language, kind, translation, context_sentence, context_translation, book_id, chapter_index, char_offset, created_at, updated_at, lookup_count, state, note, manual) " +
+                    "VALUES ('scarcely', 'scarcely', NULL, 'en-GB', 'Word', 'mal', NULL, NULL, NULL, NULL, NULL, 1, 1, 2, 'Learning', NULL, 0)",
+            )
+            db.version = 2
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        val row = room.vocabulary().find("en-GB", "scarcely")!!
+        assertThat(row.translation).isEqualTo("mal")
+        assertThat(row.lookupCount).isEqualTo(2)
+        assertThat(row.markKind).isEqualTo("Meaning")                       // valor padrão da coluna nova
+        assertThat(room.vocabulary().observeMarks("en-GB").first().map { it.term_key to it.mark_kind }).containsExactly("scarcely" to "Meaning")
+        // marcar a pronúncia, depois "já sei": o realce some, a palavra e a história ficam
+        room.vocabulary().setMark(row.id, "Pronunciation", 5)
+        assertThat(room.vocabulary().observeMarks("en-GB").first().single().mark_kind).isEqualTo("Pronunciation")
+        room.vocabulary().setState(row.id, "Known", 6)
+        assertThat(room.vocabulary().observeMarks("en-GB").first()).isEmpty()
+        assertThat(room.vocabulary().get(row.id)!!.lookupCount).isEqualTo(2)
+        // marcar de novo uma palavra conhecida a traz de volta
+        room.vocabulary().setMark(row.id, "Meaning", 7)
+        assertThat(room.vocabulary().observeMarks("en-GB").first()).hasSize(1)
+        room.close()
+    }
 }

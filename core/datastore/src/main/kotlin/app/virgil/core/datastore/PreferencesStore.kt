@@ -51,6 +51,9 @@ class PreferencesStore(context: Context) {
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
         val speechVoices = stringPreferencesKey("speech_voices")
+        val readingMode = stringPreferencesKey("reading_mode")
+        val translationStyle = stringPreferencesKey("translation_style")
+        val autoTranslateUnits = booleanPreferencesKey("auto_translate_units")
     }
 
     val preferences: Flow<AppPreferences> = store.data
@@ -82,6 +85,9 @@ class PreferencesStore(context: Context) {
                     voices = decodeVoices(p[K.speechVoices]),
                 ),
                 dictionary = DictionaryPreferences(dictionaryFirst = p[K.dictFirst] ?: d.dictionary.dictionaryFirst),
+                readingMode = p[K.readingMode].toEnum(d.readingMode),
+                translationStyle = p[K.translationStyle].toEnum(d.translationStyle),
+                autoTranslateUnits = p[K.autoTranslateUnits] ?: d.autoTranslateUnits,
             )
         }
 
@@ -93,6 +99,9 @@ class PreferencesStore(context: Context) {
     suspend fun setDailyReviewLimit(value: Int) = store.edit { it[K.dailyReviewLimit] = value.coerceIn(5, 500) }
     suspend fun setOnboardingDone() = store.edit { it[K.onboardingDone] = true }
     suspend fun setSpeechAutoPlay(value: Boolean) = store.edit { it[K.speechAuto] = value }
+    suspend fun setReadingMode(value: app.virgil.core.model.ReadingMode) = store.edit { it[K.readingMode] = value.name }
+    suspend fun setTranslationStyle(value: app.virgil.core.model.TranslationStyle) = store.edit { it[K.translationStyle] = value.name }
+    suspend fun setAutoTranslateUnits(value: Boolean) = store.edit { it[K.autoTranslateUnits] = value }
     suspend fun setDictionaryFirst(value: Boolean) = store.edit { it[K.dictFirst] = value }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }

@@ -135,6 +135,8 @@ data class VocabularyEntity(
     val note: String?,
     /** true quando adicionada manualmente pelo usuário (não por consulta no leitor). */
     val manual: Boolean = false,
+    /** O que o leitor não sabe desta palavra: "Meaning" (significado) ou "Pronunciation" (pronúncia). Marca ativa enquanto o estado não for Known/Ignored. */
+    @ColumnInfo(name = "mark_kind", defaultValue = "Meaning") val markKind: String = "Meaning",
 )
 
 /** Histórico de consultas no leitor (inclui frases e parágrafos, que não entram no vocabulário). */

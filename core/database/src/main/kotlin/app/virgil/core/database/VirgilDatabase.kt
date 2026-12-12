@@ -30,7 +30,7 @@ import app.virgil.core.database.entity.TranslationCacheEntity
 import app.virgil.core.database.entity.VocabularyEntity
 
 @Database(
-    version = 2,
+    version = 3,
     exportSchema = true,
     entities = [
         BookEntity::class, ChapterEntity::class, TocEntryEntity::class, ReadingPositionEntity::class,
@@ -39,7 +39,8 @@ import app.virgil.core.database.entity.VocabularyEntity
         LanguageProfileEntity::class, DifficultyAnalysisEntity::class, ChapterDifficultyEntity::class,
     ],
     // v2: books.analysis_error (motivo de falha da análise de dificuldade).
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    // v3: vocabulary.mark_kind (o que o leitor não sabe da palavra marcada: significado ou pronúncia).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class VirgilDatabase : RoomDatabase() {
     abstract fun books(): BookDao

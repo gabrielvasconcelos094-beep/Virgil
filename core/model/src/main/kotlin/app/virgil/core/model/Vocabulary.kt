@@ -3,6 +3,12 @@ package app.virgil.core.model
 /** Granularidade de uma consulta. */
 enum class SelectionKind { Word, Expression, Sentence, Paragraph }
 
+/** O que o leitor não sabe de uma palavra marcada. */
+enum class MarkKind(val labelPt: String) {
+    Meaning("Não sei o significado"),
+    Pronunciation("Não sei a pronúncia"),
+}
+
 /** Estado de aprendizagem de uma entrada de vocabulário. */
 enum class LearningState(val labelPt: String) {
     New("Nova"),

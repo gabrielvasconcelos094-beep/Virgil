@@ -17,6 +17,7 @@ import app.virgil.core.model.Book
 import app.virgil.core.model.CefrLevel
 import app.virgil.core.model.Language
 import app.virgil.core.model.LearningState
+import app.virgil.core.model.MarkKind
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.model.VocabularyEntry
 import kotlinx.coroutines.flow.Flow
@@ -96,6 +97,20 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
     }
 
     suspend fun setState(id: Long, state: LearningState) = db.vocabulary().setState(id, state.name, clock())
+
+    /**
+     * Palavras marcadas ("não sei") de um idioma, por chave normalizada ([termKey]). Marcar de novo uma palavra
+     * conhecida a traz de volta; "Já sei" ([markKnown]) tira o realce sem apagar a história da palavra.
+     */
+    fun marks(language: Language): Flow<Map<String, MarkKind>> =
+        db.vocabulary().observeMarks(language.tag).map { rows ->
+            rows.associate { it.term_key to (runCatching { MarkKind.valueOf(it.mark_kind) }.getOrDefault(MarkKind.Meaning)) }
+        }
+
+    suspend fun setMark(id: Long, kind: MarkKind) = db.vocabulary().setMark(id, kind.name, clock())
+    suspend fun markKnown(id: Long) = db.vocabulary().setState(id, LearningState.Known.name, clock())
+    suspend fun findByTerm(term: String, language: Language): Pair<Long, LearningState>? =
+        db.vocabulary().find(language.tag, termKey(term))?.let { it.id to (runCatching { LearningState.valueOf(it.state) }.getOrDefault(LearningState.New)) }
     suspend fun delete(id: Long) = db.vocabulary().delete(id)
 }
 

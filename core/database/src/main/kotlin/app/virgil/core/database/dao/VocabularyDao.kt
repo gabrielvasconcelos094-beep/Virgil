@@ -115,11 +115,20 @@ interface VocabularyDao {
     )
     suspend fun pickForWidget(seed: Long): VocabularyRow?
 
+    /** Palavras marcadas no idioma: tudo o que não foi marcado como conhecido nem ignorado. */
+    @Query("SELECT term_key, mark_kind FROM vocabulary WHERE language = :language AND kind = 'Word' AND state NOT IN ('Known', 'Ignored')")
+    fun observeMarks(language: String): Flow<List<MarkRow>>
+
+    @Query("UPDATE vocabulary SET mark_kind = :kind, state = CASE WHEN state IN ('Known', 'Ignored') THEN 'New' ELSE state END, updated_at = :at WHERE id = :id")
+    suspend fun setMark(id: Long, kind: String, at: Long)
+
     @Insert
     suspend fun insertHistory(entry: LookupHistoryEntity)
 
     @Query("SELECT COUNT(*) FROM lookup_history")
     fun observeLookupCount(): Flow<Int>
 }
+
+data class MarkRow(val term_key: String, val mark_kind: String)
 
 data class LanguageCount(val language: String, val total: Int, val known: Int)
