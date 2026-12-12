@@ -1,5 +1,7 @@
 package app.virgil.engine.dictionary.mobi
 
+import app.virgil.engine.dictionary.DictionaryFormatException
+
 /** Utilitários dos registros de índice (INDX/TAGX) usados pelos dicionários Kindle. */
 internal object Indx {
     fun u16(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
@@ -9,12 +11,12 @@ internal object Indx {
     fun varint(b: ByteArray, offset: Int): Pair<Int, Int> {
         var v = 0; var used = 0
         while (true) {
-            if (offset + used >= b.size) throw MobiException("Índice corrompido.")
+            if (offset + used >= b.size) throw DictionaryFormatException("Índice corrompido.")
             val c = b[offset + used].toInt() and 0xFF
             used++
             v = (v shl 7) or (c and 0x7F)
             if (c and 0x80 != 0) return used to v
-            if (used > 5) throw MobiException("Índice corrompido.")
+            if (used > 5) throw DictionaryFormatException("Índice corrompido.")
         }
     }
 
@@ -24,7 +26,7 @@ internal object Indx {
     }
 
     fun tagSection(rec: ByteArray, start: Int): TagSection {
-        if (start < 0 || start + 12 > rec.size || String(rec, start, 4, Charsets.ISO_8859_1) != "TAGX") throw MobiException("Índice sem tabela TAGX.")
+        if (start < 0 || start + 12 > rec.size || String(rec, start, 4, Charsets.ISO_8859_1) != "TAGX") throw DictionaryFormatException("Índice sem tabela TAGX.")
         val first = u32(rec, start + 4).toInt()
         val cbc = u32(rec, start + 8).toInt()
         val tags = ArrayList<Tag>()
@@ -75,7 +77,7 @@ internal object Indx {
 
 /** Cabeçalho de um registro INDX. */
 internal class IndxHeader(val rec: ByteArray) {
-    init { if (rec.size < 0xB8 || String(rec, 0, 4, Charsets.ISO_8859_1) != "INDX") throw MobiException("Registro de índice inválido.") }
+    init { if (rec.size < 0xB8 || String(rec, 0, 4, Charsets.ISO_8859_1) != "INDX") throw DictionaryFormatException("Registro de índice inválido.") }
     val headerLength = Indx.u32(rec, 4).toInt()
     val idxtStart = Indx.u32(rec, 20).toInt()
     val count = Indx.u32(rec, 24).toInt()
@@ -88,14 +90,14 @@ internal class IndxHeader(val rec: ByteArray) {
     /** Tabela ORDT2: caracteres de 16 bits indexados pelos bytes dos rótulos (codificação "65002" dos dicionários). */
     val ordt2Table: IntArray? by lazy {
         if (code == 0xFDEAL || ordtEntries > 0) {
-            if (ordt2 <= 0 || ordt2 + 4 + 2 * ordtEntries > rec.size || String(rec, ordt2, 4, Charsets.ISO_8859_1) != "ORDT") throw MobiException("Tabela ORDT inválida.")
+            if (ordt2 <= 0 || ordt2 + 4 + 2 * ordtEntries > rec.size || String(rec, ordt2, 4, Charsets.ISO_8859_1) != "ORDT") throw DictionaryFormatException("Tabela ORDT inválida.")
             IntArray(ordtEntries) { Indx.u16(rec, ordt2 + 4 + 2 * it) }
         } else null
     }
 
     /** Posições das entradas dentro de um registro de dados do índice (tabela IDXT). */
     fun entryOffsets(): IntArray {
-        if (rec.size < idxtStart + 4 + 2 * count) throw MobiException("Índice corrompido.")
+        if (rec.size < idxtStart + 4 + 2 * count) throw DictionaryFormatException("Índice corrompido.")
         val o = IntArray(count + 1) { if (it < count) Indx.u16(rec, idxtStart + 4 + 2 * it) else idxtStart }
         return o
     }

@@ -3,7 +3,7 @@ package app.virgil.engine.dictionary
 import app.virgil.core.model.Language
 import app.virgil.engine.dictionary.mobi.InflectionRulesAccess
 import app.virgil.engine.dictionary.mobi.MobiDictionaryReader
-import app.virgil.engine.dictionary.mobi.MobiException
+
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,15 +39,18 @@ class DictionaryTest {
         val info = MobiDictionaryReader.inspect(f)
         assertEquals("Mini EN-PT", info.title); assertEquals(9, info.inputLanguageId); assertEquals(0x16, info.outputLanguageId)
         val got = ArrayList<String>()
-        val n = MobiDictionaryReader.read(f, tmp.newFolder("w")) { got += it.headword }
+        val n = MobiDictionaryReader.read(f, tmp.newFolder("w"), sink = object : DictionarySink {
+            override fun entry(e: DictEntry) { got += e.headword }
+            override fun image(id: Int, mime: String, width: Int, height: Int, data: ByteArray) = Unit
+        })
         assertEquals(4, n); assertEquals(listOf("abandon", "Turkey", "turkey", "walk"), got)
     }
 
     @Test fun rejeitaArquivosInvalidos() {
         val notMobi = MiniMobi.write(tmp.root, "x.mobi", ByteArray(500) { 1 })
-        try { MobiDictionaryReader.inspect(notMobi); fail() } catch (e: MobiException) { assertTrue(e.message!!.contains("MOBI")) }
+        try { MobiDictionaryReader.inspect(notMobi); fail() } catch (e: DictionaryFormatException) { assertTrue(e.message!!.contains("MOBI")) }
         val drm = MiniMobi.write(tmp.root, "drm.mobi", MiniMobi.build("X", 9, 0x16, words, encryption = 2))
-        try { MobiDictionaryReader.inspect(drm); fail() } catch (e: MobiException) { assertTrue(e.message!!.contains("DRM")) }
+        try { MobiDictionaryReader.inspect(drm); fail() } catch (e: DictionaryFormatException) { assertTrue(e.message!!.contains("DRM")) }
     }
 
     @Test fun importaEConsulta() = runBlocking {

@@ -1,31 +1,24 @@
 package app.virgil.engine.dictionary.mobi
 
+import app.virgil.engine.dictionary.DictEntry
+import app.virgil.engine.dictionary.DictionaryFormatException
+import app.virgil.engine.dictionary.DictionaryInfo
+import app.virgil.engine.dictionary.DictionarySink
+import app.virgil.engine.dictionary.ImageSniffer
+
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
-
-/** Dados gerais de um dicionário Kindle, lidos sem decodificar o texto. */
-data class MobiDictionaryInfo(
-    val title: String,
-    /** Código de idioma do Kindle (byte baixo): 9 = inglês, 22 = português, 12 = francês… */
-    val inputLanguageId: Int,
-    val outputLanguageId: Int,
-    val author: String?,
-    val publisher: String?,
-)
-
-/** Uma entrada do dicionário: palavra-chave, formas flexionadas e o HTML do verbete. */
-class MobiEntry(val headword: String, val forms: List<String>, val start: Long, val html: String)
 
 /**
  * Lê dicionários no formato Kindle (MOBI/AZW com índice ortográfico). Os verbetes são localizados pelo índice
  * (INDX), não por marcas no HTML — o kindlegen move as marcas `idx:` para o índice.
  */
 object MobiDictionaryReader {
-    /** Valida o arquivo e lê os metadados. Lança [MobiException] com mensagem em português para entradas inválidas. */
-    fun inspect(file: File): MobiDictionaryInfo = MobiFile.open(file).use { m ->
+    /** Valida o arquivo e lê os metadados. Lança [DictionaryFormatException] com mensagem em português para entradas inválidas. */
+    fun inspect(file: File): DictionaryInfo = MobiFile.open(file).use { m ->
         val h = header(m)
-        MobiDictionaryInfo(
+        DictionaryInfo(
             title = h.title() ?: file.nameWithoutExtension,
             inputLanguageId = h.inputLanguage,
             outputLanguageId = h.outputLanguage,
@@ -36,13 +29,14 @@ object MobiDictionaryReader {
 
     private fun header(m: MobiFile): MobiHeader {
         val h = MobiHeader(m.record(0))
-        if (!h.isMobi) throw MobiException("Este arquivo é um Palm Doc antigo, não um dicionário Kindle.")
-        if (h.encryption != 0) throw MobiException("Este arquivo tem proteção contra cópia (DRM) e não pode ser importado.")
+        if (!h.isMobi) throw DictionaryFormatException("Este arquivo é um Palm Doc antigo, não um dicionário Kindle.")
+        if (h.version == 8) throw DictionaryFormatException("Este dicionário está no formato KF8 (AZW3), que o Virgil ainda não lê. Dicionários MOBI/AZW clássicos funcionam.")
+        if (h.encryption != 0) throw DictionaryFormatException("Este arquivo tem proteção contra cópia (DRM) e não pode ser importado.")
         if (h.compression != TextDecompressor.NONE && h.compression != TextDecompressor.PALMDOC && h.compression != TextDecompressor.HUFF_CDIC) {
-            throw MobiException("Compressão ${h.compression} não suportada.")
+            throw DictionaryFormatException("Compressão ${h.compression} não suportada.")
         }
         if (h.orthIndex == MobiHeader.NONE || h.orthIndex <= 0 || h.orthIndex >= m.recordCount) {
-            throw MobiException("Este livro não é um dicionário (não tem índice de verbetes).")
+            throw DictionaryFormatException("Este livro não é um dicionário (não tem índice de verbetes).")
         }
         return h
     }
@@ -51,7 +45,7 @@ object MobiDictionaryReader {
      * Percorre todos os verbetes. O texto é descomprimido para um arquivo temporário em [workDir] (apagado ao final).
      * [onProgress] recebe uma fração 0..1 (descompressão = 60%, índice = 40%).
      */
-    fun read(file: File, workDir: File, onProgress: (Float) -> Unit = {}, sink: (MobiEntry) -> Unit): Int {
+    fun read(file: File, workDir: File, onProgress: (Float) -> Unit = {}, sink: DictionarySink): Int {
         workDir.mkdirs()
         val textFile = File.createTempFile("mobi-text", ".bin", workDir)
         try {
@@ -112,7 +106,26 @@ object MobiDictionaryReader {
         }
     }
 
-    private fun readIndex(m: MobiFile, h: MobiHeader, text: RandomAccessFile, charset: Charset, onProgress: (Float) -> Unit, sink: (MobiEntry) -> Unit): Int {
+    /** Imagens maiores que isso não são guardadas (limite de leitura de uma linha do SQLite no Android). */
+    const val MAX_IMAGE_BYTES = 1_000_000
+
+    private val RecIndex = Regex("""\brecindex\s*=\s*"?(\d+)""", RegexOption.IGNORE_CASE)
+
+    private fun readIndex(m: MobiFile, h: MobiHeader, text: RandomAccessFile, charset: Charset, onProgress: (Float) -> Unit, sink: DictionarySink): Int {
+        val seenImages = HashSet<Int>()
+        fun emitImages(html: String) {
+            val first = h.firstImage ?: return
+            for (mt in RecIndex.findAll(html)) {
+                val n = mt.groupValues[1].toIntOrNull() ?: continue
+                if (n < 1 || !seenImages.add(n)) continue
+                val idx = first + n - 1
+                if (idx >= m.recordCount) continue
+                val data = runCatching { m.record(idx) }.getOrNull() ?: continue
+                if (data.size > MAX_IMAGE_BYTES) continue
+                val info = ImageSniffer.sniff(data) ?: continue          // ignora RESC, fontes e o que não for imagem
+                sink.image(n, info.mime, info.width, info.height, data)
+            }
+        }
         val orthRec = h.orthIndex.toInt()
         val head = m.record(orthRec)
         val oh = IndxHeader(head)
@@ -148,7 +161,9 @@ object MobiDictionaryReader {
                 val forms = if (infl != null) forms(infl, headword, map[0x2A]) else emptyList()
                 val buf = ByteArray(len.toInt())
                 text.seek(start); text.readFully(buf)
-                sink(MobiEntry(headword, forms, start, String(buf, charset)))
+                val html = String(buf, charset)
+                emitImages(html)
+                sink.entry(DictEntry(headword, forms, start, html))
                 count++
             }
             onProgress(0.6f + 0.4f * (r + 1) / oh.count)

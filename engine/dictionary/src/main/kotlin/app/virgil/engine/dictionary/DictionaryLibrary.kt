@@ -2,7 +2,7 @@ package app.virgil.engine.dictionary
 
 import app.virgil.core.model.Language
 import app.virgil.engine.dictionary.mobi.MobiDictionaryReader
-import app.virgil.engine.dictionary.mobi.MobiException
+import app.virgil.engine.dictionary.epub.EpubDictionaryReader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,27 +62,29 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
         var writer: DictionaryStore.Writer? = null
         try {
             withContext(Dispatchers.IO) {
-                val input = open() ?: throw MobiException("Não foi possível abrir o arquivo escolhido.")
+                val input = open() ?: throw DictionaryFormatException("Não foi possível abrir o arquivo escolhido.")
                 input.use { src -> source.outputStream().buffered(1 shl 16).use { src.copyTo(it) } }
-                val info = MobiDictionaryReader.inspect(source)
+                val epub = EpubDictionaryReader.looksLikeEpub(source)     // pelos primeiros bytes, não pela extensão
+                val info = if (epub) EpubDictionaryReader.inspect(source) else MobiDictionaryReader.inspect(source)
                 _import.value = ImportState.Running(name, ImportState.Stage.Reading, 0f)
                 val w = DictionaryStore.create(part).also { writer = it }
                 var lastReport = 0L
-                val total = MobiDictionaryReader.read(source, tmpDir, onProgress = { p ->
+                val progress = { p: Float ->
                     val now = System.nanoTime()
                     if (now - lastReport > 100_000_000L) { lastReport = now; _import.value = ImportState.Running(name, ImportState.Stage.Reading, p) }
-                }) { w.add(it) }
-                if (total == 0) throw MobiException("Nenhum verbete foi encontrado neste dicionário.")
+                }
+                val total = if (epub) EpubDictionaryReader.read(source, progress, w) else MobiDictionaryReader.read(source, tmpDir, progress, w)
+                if (total == 0) throw DictionaryFormatException("Nenhum verbete foi encontrado neste dicionário.")
                 _import.value = ImportState.Running(name, ImportState.Stage.Saving, 1f)
                 w.finish(info.title.take(120), info, System.currentTimeMillis())
                 writer = null
-                if (!part.renameTo(File(root, "$id.db"))) throw MobiException("Não foi possível gravar o dicionário.")
+                if (!part.renameTo(File(root, "$id.db"))) throw DictionaryFormatException("Não foi possível gravar o dicionário.")
             }
             refresh()
             _import.value = _dictionaries.value.firstOrNull { it.id == id }?.let { ImportState.Done(it) } ?: ImportState.Failed("Importação incompleta.")
         } catch (e: CancellationException) {
             writer?.abort(); part.delete(); _import.value = ImportState.Idle; throw e
-        } catch (e: MobiException) {
+        } catch (e: DictionaryFormatException) {
             writer?.abort(); part.delete(); _import.value = ImportState.Failed(e.message ?: "Arquivo inválido.")
         } catch (e: Exception) {
             writer?.abort(); part.delete()
@@ -121,9 +123,30 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
         out
     }
 
+    /** Preenche largura e altura dos marcadores de imagem; os que não existem no dicionário somem. */
+    private fun withImageSizes(s: DictionaryStore, rt: RichText): RichText {
+        val imgs = rt.images
+        if (imgs.isEmpty()) return rt
+        val sizes = s.imageSizes(imgs.mapNotNull { it.target?.toInt() }.distinct())
+        val dropped = BooleanArray(rt.text.length)
+        val spans = ArrayList<RichText.Span>()
+        for (sp in rt.spans) {
+            if (sp.style != RichText.Style.Image) { spans += sp; continue }
+            val size = sizes[sp.target?.toInt()]
+            if (size != null) spans += sp.copy(width = size.first, height = size.second) else dropped[sp.start] = true
+        }
+        if (dropped.none { it }) return rt.copy(spans = spans)
+        // imagem ausente do banco: tira o marcador do texto e reposiciona os trechos
+        val shift = IntArray(rt.text.length + 1)
+        val sb = StringBuilder()
+        for (i in rt.text.indices) { shift[i] = sb.length; if (!dropped[i]) sb.append(rt.text[i]) }
+        shift[rt.text.length] = sb.length
+        return RichText(sb.toString(), spans.map { it.copy(start = shift[it.start], end = shift[it.end]) }.filter { it.end > it.start })
+    }
+
     private fun lookupIn(s: DictionaryStore, meta: DictionaryMeta, key: String, original: String, language: Language): List<DictionaryHit> {
         fun hit(r: EntryRow, lemma: String? = null, approx: Boolean = false) =
-            DictionaryHit(meta.id, meta.title, r.headword, EntryHtml.parse(r.html), lemma, approx)
+            DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(s, EntryHtml.parse(r.html)), lemma, approx)
         // 1) verbete com a própria palavra (o mesmo caso de maiúsculas primeiro: "Turkey" antes de "turkey")
         val direct = s.byKey(key).sortedByDescending { it.headword == original }
         if (direct.isNotEmpty()) return direct.map { hit(it) }
@@ -138,6 +161,11 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
             }
         }
         return emptyList()
+    }
+
+    override suspend fun image(dictionaryId: String, imageId: Int): DictionaryImage? = withContext(Dispatchers.IO) {
+        val d = runCatching { store(dictionaryId).image(imageId) }.getOrNull() ?: return@withContext null
+        DictionaryImage(d.mime, d.width, d.height, d.data)
     }
 
     override suspend fun entryAt(dictionaryId: String, position: Long): DictionaryHit? = withContext(Dispatchers.IO) {

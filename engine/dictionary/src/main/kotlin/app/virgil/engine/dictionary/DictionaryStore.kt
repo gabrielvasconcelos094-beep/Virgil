@@ -3,7 +3,6 @@ package app.virgil.engine.dictionary
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import app.virgil.core.model.Language
-import app.virgil.engine.dictionary.mobi.MobiEntry
 import java.io.File
 import java.text.Normalizer
 import java.util.Locale
@@ -26,6 +25,7 @@ internal class DictionaryStore private constructor(val file: File, private val d
         val src = meta("sourceLanguageId")?.toIntOrNull() ?: 0
         return DictionaryMeta(
             id = id, title = meta("title") ?: id,
+            imageCount = meta("imageCount")?.toIntOrNull() ?: 0,
             entryCount = meta("entryCount")?.toIntOrNull() ?: 0, formCount = meta("formCount")?.toIntOrNull() ?: 0,
             sourceLanguage = KindleLanguages.toLanguage(src), sourceLanguageId = src,
             targetLanguageId = meta("targetLanguageId")?.toIntOrNull() ?: 0,
@@ -72,19 +72,45 @@ internal class DictionaryStore private constructor(val file: File, private val d
             db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY, headword TEXT NOT NULL, key TEXT NOT NULL, start INTEGER NOT NULL, html TEXT NOT NULL)")
             db.execSQL("CREATE TABLE forms(form TEXT NOT NULL, entry INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE images(id INTEGER PRIMARY KEY, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, data BLOB NOT NULL)")
             return Writer(file, db)
         }
     }
 
-    class Writer(private val file: File, private val db: SQLiteDatabase) {
+    // ------------------------------------------------------------------ imagens
+
+    class ImageData(val mime: String, val width: Int, val height: Int, val data: ByteArray)
+
+    /** Dimensões das imagens (sem carregar os bytes), para reservar espaço no texto. */
+    fun imageSizes(ids: Collection<Int>): Map<Int, Pair<Int, Int>> {
+        if (ids.isEmpty()) return emptyMap()
+        val out = HashMap<Int, Pair<Int, Int>>()
+        db.rawQuery("SELECT id,width,height FROM images WHERE id IN (${ids.joinToString(",")})", null).use { while (it.moveToNext()) out[it.getInt(0)] = it.getInt(1) to it.getInt(2) }
+        return out
+    }
+
+    fun image(id: Int): ImageData? = db.rawQuery("SELECT mime,width,height,data FROM images WHERE id=?", arrayOf(id.toString())).use {
+        if (it.moveToFirst()) ImageData(it.getString(0), it.getInt(1), it.getInt(2), it.getBlob(3)) else null
+    }
+
+    class Writer(private val file: File, private val db: SQLiteDatabase) : DictionarySink {
         private var entries = 0
         private var forms = 0
         private val insertEntry = db.compileStatement("INSERT INTO entries(headword,key,start,html) VALUES(?,?,?,?)")
         private val insertForm = db.compileStatement("INSERT INTO forms(form,entry) VALUES(?,?)")
+        private val insertImage = db.compileStatement("INSERT OR REPLACE INTO images(id,mime,width,height,data) VALUES(?,?,?,?,?)")
+        private var images = 0
+
+        override fun image(id: Int, mime: String, width: Int, height: Int, data: ByteArray) {
+            insertImage.clearBindings()
+            insertImage.bindLong(1, id.toLong()); insertImage.bindString(2, mime)
+            insertImage.bindLong(3, width.toLong()); insertImage.bindLong(4, height.toLong()); insertImage.bindBlob(5, data)
+            insertImage.executeInsert(); images++
+        }
 
         init { db.beginTransaction() }
 
-        fun add(e: MobiEntry) {
+        override fun entry(e: DictEntry) {
             insertEntry.clearBindings()
             insertEntry.bindString(1, e.headword); insertEntry.bindString(2, dictKey(e.headword))
             insertEntry.bindLong(3, e.start); insertEntry.bindString(4, e.html)
@@ -101,12 +127,12 @@ internal class DictionaryStore private constructor(val file: File, private val d
 
         val count get() = entries
 
-        fun finish(title: String, info: app.virgil.engine.dictionary.mobi.MobiDictionaryInfo, now: Long) {
+        fun finish(title: String, info: DictionaryInfo, now: Long) {
             fun m(k: String, v: String?) { if (v != null) db.execSQL("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", arrayOf(k, v)) }
             m("title", title); m("sourceLanguageId", info.inputLanguageId.toString()); m("targetLanguageId", info.outputLanguageId.toString())
             m("publisher", info.publisher ?: info.author); m("enabled", "1"); m("importedAt", now.toString())
-            m("entryCount", entries.toString()); m("formCount", forms.toString())
-            insertEntry.close(); insertForm.close()
+            m("entryCount", entries.toString()); m("formCount", forms.toString()); m("imageCount", images.toString())
+            insertEntry.close(); insertForm.close(); insertImage.close()
             db.setTransactionSuccessful(); db.endTransaction()
             // índices só no fim: inserir com eles ligados é muito mais lento
             db.execSQL("CREATE INDEX idx_entries_key ON entries(key)")
@@ -116,7 +142,7 @@ internal class DictionaryStore private constructor(val file: File, private val d
         }
 
         fun abort() {
-            runCatching { insertEntry.close(); insertForm.close() }
+            runCatching { insertEntry.close(); insertForm.close(); insertImage.close() }
             runCatching { if (db.inTransaction()) db.endTransaction() }
             runCatching { db.close() }
             file.delete()

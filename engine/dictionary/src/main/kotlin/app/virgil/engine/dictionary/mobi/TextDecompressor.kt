@@ -1,5 +1,7 @@
 package app.virgil.engine.dictionary.mobi
 
+import app.virgil.engine.dictionary.DictionaryFormatException
+
 import java.io.File
 import java.io.OutputStream
 
@@ -15,7 +17,7 @@ internal object TextDecompressor {
             NONE -> { b -> b }
             PALMDOC -> ::palmDoc
             HUFF_CDIC -> HuffCdic.load(mobi, h)::unpack
-            else -> throw MobiException("Compressão ${h.compression} não suportada.")
+            else -> throw DictionaryFormatException("Compressão ${h.compression} não suportada.")
         }
         for (i in 1..h.textRecords) {
             val rec = trimTrailing(mobi.record(i), h.extraFlags)
@@ -58,7 +60,7 @@ internal object TextDecompressor {
                     if (i >= b.size) break
                     val v = (c shl 8) or (b[i++].toInt() and 0xFF)
                     val dist = (v shr 3) and 0x7FF; val len = (v and 7) + 3
-                    if (dist == 0 || dist > n) throw MobiException("Dados PalmDOC corrompidos.")
+                    if (dist == 0 || dist > n) throw DictionaryFormatException("Dados PalmDOC corrompidos.")
                     repeat(len) { put(buf[n - dist].toInt() and 0xFF) }
                 }
             }
@@ -89,7 +91,7 @@ internal class HuffCdic private constructor(
     }
 
     fun unpack(data: ByteArray, depth: Int = 0): ByteArray {
-        if (depth > 32) throw MobiException("Dados HUFF/CDIC corrompidos.")
+        if (depth > 32) throw DictionaryFormatException("Dados HUFF/CDIC corrompidos.")
         val out = java.io.ByteArrayOutputStream(data.size * 4)
         var bitsLeft = data.size * 8
         val padded = data.copyOf(data.size + 8)
@@ -101,7 +103,7 @@ internal class HuffCdic private constructor(
             val code = ((x ushr n) and 0xFFFFFFFFL)
             val t = dict1[(code ushr 24).toInt()]
             var codeLen = t and 0x1F
-            if (codeLen == 0) throw MobiException("Dados HUFF/CDIC corrompidos.")
+            if (codeLen == 0) throw DictionaryFormatException("Dados HUFF/CDIC corrompidos.")
             val term = (t and 0x80) != 0
             var maxc = ((t.toLong() and 0xFFFFFFFFL) ushr 8)
             maxc = ((maxc + 1) shl (32 - codeLen)) - 1
@@ -133,9 +135,9 @@ internal class HuffCdic private constructor(
         }
 
         fun load(mobi: MobiFile, h: MobiHeader): HuffCdic {
-            if (h.huffRecord <= 0 || h.huffCount < 2) throw MobiException("Tabelas HUFF/CDIC ausentes.")
+            if (h.huffRecord <= 0 || h.huffCount < 2) throw DictionaryFormatException("Tabelas HUFF/CDIC ausentes.")
             val huff = mobi.record(h.huffRecord)
-            if (huff.size < 24 || String(huff, 0, 4, Charsets.ISO_8859_1) != "HUFF") throw MobiException("Registro HUFF inválido.")
+            if (huff.size < 24 || String(huff, 0, 4, Charsets.ISO_8859_1) != "HUFF") throw DictionaryFormatException("Registro HUFF inválido.")
             val off1 = u32(huff, 8).toInt(); val off2 = u32(huff, 12).toInt()
             val dict1 = IntArray(256) { u32(huff, off1 + 4 * it).toInt() }
             val minCode = LongArray(33); val maxCode = LongArray(33)
@@ -147,11 +149,11 @@ internal class HuffCdic private constructor(
             var bits = 0
             val cdics = (1 until h.huffCount).map { k ->
                 val c = mobi.record(h.huffRecord + k)
-                if (c.size < 16 || String(c, 0, 4, Charsets.ISO_8859_1) != "CDIC") throw MobiException("Registro CDIC inválido.")
+                if (c.size < 16 || String(c, 0, 4, Charsets.ISO_8859_1) != "CDIC") throw DictionaryFormatException("Registro CDIC inválido.")
                 if (k == 1) bits = u32(c, 12).toInt()
                 c
             }
-            if (bits !in 1..16) throw MobiException("Tabela CDIC inválida.")
+            if (bits !in 1..16) throw DictionaryFormatException("Tabela CDIC inválida.")
             return HuffCdic(dict1, minCode, maxCode, cdics, bits)
         }
     }

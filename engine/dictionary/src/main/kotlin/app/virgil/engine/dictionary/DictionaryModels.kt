@@ -7,6 +7,7 @@ data class DictionaryMeta(
     val id: String,
     val title: String,
     val entryCount: Int,
+    val imageCount: Int = 0,
     val formCount: Int,
     /** Idioma de entrada (das palavras); null se o Kindle declarou um idioma que o Virgil não estuda. */
     val sourceLanguage: Language?,
@@ -48,6 +49,17 @@ object KindleLanguages {
         else -> null
     }
 
+    /** Código de idioma BCP-47/ISO ("en", "pt-BR", "fr") → id Kindle; 0 quando desconhecido. */
+    fun idOf(tag: String?): Int = when (tag?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_')) {
+        "en", "eng" -> 0x09
+        "fr", "fre", "fra" -> 0x0C
+        "de", "ger", "deu" -> 0x07
+        "it", "ita" -> 0x10
+        "es", "spa" -> 0x0A
+        "pt", "por" -> 0x16
+        else -> 0
+    }
+
     fun name(id: Int): String = toLanguage(id)?.displayNamePt ?: when (id) {
         0 -> "não informado"
         else -> "código Kindle $id"
@@ -59,6 +71,11 @@ interface DictionarySource {
     /** Há ao menos um dicionário ativo para [language]? (consulta barata, sem tocar no disco) */
     fun hasDictionaryFor(language: Language): Boolean
     suspend fun lookup(language: Language, term: String): List<DictionaryHit>
+    /** Bytes de uma imagem do verbete (null se ausente). */
+    suspend fun image(dictionaryId: String, imageId: Int): DictionaryImage?
     /** Abre o verbete que começa em [position] (referência cruzada dentro do mesmo dicionário). */
     suspend fun entryAt(dictionaryId: String, position: Long): DictionaryHit?
 }
+
+/** Imagem de um verbete, pronta para decodificar. */
+class DictionaryImage(val mime: String, val width: Int, val height: Int, val data: ByteArray)

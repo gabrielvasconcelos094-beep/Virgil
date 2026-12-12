@@ -1,11 +1,10 @@
 package app.virgil.engine.dictionary.mobi
 
+import app.virgil.engine.dictionary.DictionaryFormatException
+
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
-
-/** Erro de leitura de um arquivo MOBI, com mensagem apropriada para o usuário (pt-BR). */
-class MobiException(message: String) : Exception(message)
 
 /**
  * Contêiner PalmDB/MOBI lido direto do disco (registro a registro): um dicionário Kindle
@@ -15,10 +14,10 @@ class MobiFile private constructor(private val raf: RandomAccessFile, private va
     val recordCount: Int get() = offsets.size
 
     fun record(i: Int): ByteArray {
-        if (i < 0 || i >= offsets.size) throw MobiException("Registro $i fora do arquivo (arquivo truncado ou corrompido).")
+        if (i < 0 || i >= offsets.size) throw DictionaryFormatException("Registro $i fora do arquivo (arquivo truncado ou corrompido).")
         val start = offsets[i]
         val end = if (i + 1 < offsets.size) offsets[i + 1] else length
-        if (end < start || end > length) throw MobiException("Arquivo truncado ou corrompido.")
+        if (end < start || end > length) throw DictionaryFormatException("Arquivo truncado ou corrompido.")
         val buf = ByteArray((end - start).toInt())
         raf.seek(start)
         raf.readFully(buf)
@@ -32,13 +31,13 @@ class MobiFile private constructor(private val raf: RandomAccessFile, private va
             val raf = RandomAccessFile(file, "r")
             try {
                 val length = raf.length()
-                if (length < 78 + 8) throw MobiException("O arquivo é pequeno demais para ser um livro Kindle.")
+                if (length < 78 + 8) throw DictionaryFormatException("O arquivo é pequeno demais para ser um livro Kindle.")
                 val head = ByteArray(78)
                 raf.readFully(head)
                 val magic = String(head, 60, 8, Charsets.ISO_8859_1)
-                if (magic != "BOOKMOBI" && magic != "TEXtREAd") throw MobiException("Este arquivo não é MOBI/AZW (formato Kindle).")
+                if (magic != "BOOKMOBI" && magic != "TEXtREAd") throw DictionaryFormatException("Este arquivo não é MOBI/AZW (formato Kindle).")
                 val n = ((head[76].toInt() and 0xFF) shl 8) or (head[77].toInt() and 0xFF)
-                if (n < 2) throw MobiException("Arquivo MOBI vazio.")
+                if (n < 2) throw DictionaryFormatException("Arquivo MOBI vazio.")
                 val table = ByteArray(8 * n)
                 raf.readFully(table)
                 val offs = LongArray(n) { i ->
@@ -74,6 +73,10 @@ class MobiHeader(val r0: ByteArray) {
     val inflIndex: Long = if (isMobi && headerLength >= 0x30) u32(0x2C) else NONE
     val inputLanguage = u32(16 + 0x50).toInt() and 0xFF
     val outputLanguage = u32(16 + 0x54).toInt() and 0xFF
+    /** Versão do formato MOBI: 6/7 = MOBI clássico; 8 = KF8 (AZW3). */
+    val version = u32(0x24).toInt()
+    /** Índice do primeiro registro de imagem (`recindex` N → este + N − 1); null quando o livro não tem imagens. */
+    val firstImage: Int? = u32(0x6C).let { if (!isMobi || it == 0L || it == NONE) null else it.toInt() }
     val huffRecord = u32(0x70).toInt()
     val huffCount = u32(0x74).toInt()
     private val exthFlags = u32(0x80)

@@ -2,17 +2,32 @@ package app.virgil.engine.dictionary
 
 /** Texto com estilos simples, extraído do HTML do verbete (sem depender de Compose). */
 data class RichText(val text: String, val spans: List<Span>) {
-    /** [Lang]: trecho marcado com `lang="…"` pelo dicionário (as traduções, quando o dicionário as marca). */
-    enum class Style { Bold, Italic, Link, Lang }
-    /** [target] só vale para Link: posição do verbete referenciado. */
-    data class Span(val start: Int, val end: Int, val style: Style, val target: Long? = null)
+    /**
+     * [Lang]: trecho marcado com `lang="…"` pelo dicionário (as traduções, quando o dicionário as marca).
+     * [Image]: ocupa um único caractere [IMAGE_CHAR] no texto; `target` é o id da imagem.
+     */
+    enum class Style { Bold, Italic, Link, Lang, Image }
+    /**
+     * [target] vale para Link (posição do verbete referenciado) e para Image (id da imagem).
+     * [width]/[height] (px) só vêm preenchidos em Image, depois que a biblioteca consulta o dicionário.
+     */
+    data class Span(val start: Int, val end: Int, val style: Style, val target: Long? = null, val width: Int = 0, val height: Int = 0)
 
-    companion object { val Empty = RichText("", emptyList()) }
+    /** O texto sem os marcadores de imagem, para resumos e para gravar no vocabulário. */
+    fun plain(from: Int = 0, to: Int = text.length): String = text.substring(from, to).replace(IMAGE_CHAR.toString(), "").replace(Regex("[ \t]{2,}"), " ").trim()
+
+    val images: List<Span> get() = spans.filter { it.style == Style.Image }
+
+    companion object {
+        val Empty = RichText("", emptyList())
+        const val IMAGE_CHAR = '\uFFFC'
+    }
 }
 
 /**
  * Converte o HTML de um verbete Kindle em [RichText]. Só entende o que os dicionários usam
- * (b, i, a, br, div, p, span); cores, fontes e imagens são descartadas de propósito.
+ * (b, i, a, br, div, p, span, img); cores e fontes são descartadas de propósito.
+ * Imagens (`recindex="N"`) viram um marcador [RichText.IMAGE_CHAR] com um span [RichText.Style.Image].
  */
 object EntryHtml {
     private val BLOCK = setOf("div", "p", "br", "h1", "h2", "h3", "li", "tr", "ul", "ol", "mbp:pagebreak")
@@ -41,6 +56,10 @@ object EntryHtml {
                 val name = body.takeWhile { !it.isWhitespace() }.lowercase()
                 if (name in BLOCK) { newline(); if (!closing) continue }
                 when {
+                    !closing && name == "img" -> {
+                        val id = Regex("""recindex\s*=\s*"?(\d+)""", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.toLongOrNull()
+                        if (id != null) { val s0 = sb.length; sb.append(RichText.IMAGE_CHAR); spans += RichText.Span(s0, sb.length, RichText.Style.Image, id) }
+                    }
                     !closing && (name == "b" || name == "strong") -> open += Triple("b", sb.length, null)
                     !closing && (name == "i" || name == "em") -> open += Triple("i", sb.length, null)
                     !closing && name == "span" && Regex("""\blang\s*=""", RegexOption.IGNORE_CASE).containsMatchIn(body) -> open += Triple("lang", sb.length, null)

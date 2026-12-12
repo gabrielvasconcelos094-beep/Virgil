@@ -20,7 +20,7 @@ object MiniMobi {
 
     class Word(val word: String, val definition: String)
 
-    fun build(title: String, inputLang: Int, outputLang: Int, words: List<Word>, encryption: Int = 0): ByteArray {
+    fun build(title: String, inputLang: Int, outputLang: Int, words: List<Word>, encryption: Int = 0, images: List<ByteArray> = emptyList(), version: Int = 6): ByteArray {
         // texto: um <div> por verbete
         val text = ByteArrayOutputStream(); val starts = ArrayList<Int>(); val lens = ArrayList<Int>()
         for (w in words) {
@@ -69,13 +69,15 @@ object MiniMobi {
         put16(0, 1); put32(4, textBytes.size.toLong()); put16(8, textRecs.size); put16(10, 4096); put16(12, encryption)
         System.arraycopy("MOBI".toByteArray(), 0, rec0, 16, 4)
         put32(20, 232); put32(28, 65001)
-        put32(0x28, (1 + textRecs.size).toLong()); put32(0x2C, 0xFFFFFFFFL)
+        put32(0x28, (1 + textRecs.size).toLong()); put32(0x2C, 0xFFFFFFFFL); put32(0x24, version.toLong())
+        // registros de imagem vêm depois do índice (cabeçalho do índice + dados do índice)
+        put32(0x6C, if (images.isEmpty()) 0xFFFFFFFFL else (1 + textRecs.size + 2).toLong())
         put32(16 + 0x50, inputLang.toLong()); put32(16 + 0x54, outputLang.toLong())
         put32(0x54, (16 + 232).toLong()); put32(0x58, full.size.toLong())
         System.arraycopy(full, 0, rec0, 16 + 232, full.size)
 
         val records = ArrayList<ByteArray>()
-        records += rec0; records += textRecs; records += head.toByteArray(); records += data.toByteArray()
+        records += rec0; records += textRecs; records += head.toByteArray(); records += data.toByteArray(); records += images
         val header = ByteArray(78)
         System.arraycopy("BOOKMOBI".toByteArray(), 0, header, 60, 8)
         header[76] = (records.size shr 8).toByte(); header[77] = records.size.toByte()
