@@ -11,6 +11,7 @@ import app.virgil.core.database.entity.TocEntryEntity
 import app.virgil.core.model.Language
 import app.virgil.engine.books.model.ChapterDoc
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
@@ -76,6 +77,8 @@ class BookStore(private val db: VirgilDatabase, private val files: BookFiles, pr
         val book = db.books().get(bookId) ?: return@withContext
         db.books().delete(bookId)
         files.delete(book.storageDir)
+        // Os áudios gerados (files/audio/<livro>) ficam ao lado de files/books; as linhas do banco já caíram em cascata.
+        files.root.parentFile?.let { File(it, "audio/$bookId").deleteRecursively() }
         cache.evictAll()
     }
 }

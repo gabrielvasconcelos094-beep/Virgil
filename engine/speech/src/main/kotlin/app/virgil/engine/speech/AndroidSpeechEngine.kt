@@ -87,13 +87,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         }
     }
 
-    /** Voz escolhida pelo usuário, ou a melhor voz offline da variante certa. */
-    private fun bestVoice(language: Language, voiceId: String?): Voice? {
-        val list = candidates(language)
-        voiceId?.let { id -> list.firstOrNull { it.name == id }?.let { return it } }
-        return list.filter { !it.isNetworkConnectionRequired && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-            .maxByOrNull { it.quality - it.latency / 100 }
-    }
+    private fun bestVoice(language: Language, voiceId: String?): Voice? = pickVoice(tts.voices.orEmpty(), language, voiceId)
 
     private fun label(v: Voice): String {
         val q = when {
@@ -106,6 +100,15 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 
     companion object {
+        /** Voz escolhida pelo usuário, ou a melhor voz offline da variante certa (compartilhado com a geração de áudio de capítulo). */
+        fun pickVoice(all: Collection<Voice>, language: Language, voiceId: String?): Voice? {
+            val target = locale(language)
+            val list = all.filter { v -> v.locale.language == target.language && (target.country.isEmpty() || v.locale.country == target.country) }
+            voiceId?.let { id -> list.firstOrNull { it.name == id }?.let { return it } }
+            return list.filter { !it.isNetworkConnectionRequired && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                .maxByOrNull { it.quality - it.latency / 100 }
+        }
+
         /** Variante de cada idioma do Virgil (britânico para o inglês, Espanha para o espanhol). */
         fun locale(language: Language): Locale = when (language) {
             Language.EN_GB -> Locale.UK

@@ -49,6 +49,9 @@ data class PackManifest(
 /** Origem de leitura de um pacote exportado (pasta no disco, pasta do Storage Access Framework, zip…). */
 interface PackSource {
     fun open(path: String): InputStream?
+
+    /** Nomes dos arquivos da raiz (usado para achar manifestos de áudios numa pasta). */
+    fun list(): List<String> = emptyList()
 }
 
 /** Destino de gravação de um pacote exportado. */
@@ -58,6 +61,7 @@ interface PackSink {
 
 class DirectorySource(private val root: File) : PackSource {
     override fun open(path: String): InputStream? = File(root, path).takeIf { it.isFile }?.inputStream()
+    override fun list(): List<String> = root.listFiles()?.filter { it.isFile }?.map { it.name }.orEmpty()
 }
 
 class DirectorySink(private val root: File) : PackSink {

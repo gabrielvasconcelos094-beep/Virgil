@@ -36,6 +36,7 @@ include(":engine:analysis")
 include(":engine:srs")
 include(":engine:speech")
 include(":engine:tts")
+include(":engine:audio")
 include(":engine:dictionary")
 
 // Funcionalidades (uma por área de navegação)

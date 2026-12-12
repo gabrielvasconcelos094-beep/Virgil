@@ -12,6 +12,8 @@ android {
         versionCode = 5
         versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // O ONNX Runtime e o llama.cpp só são compilados/empacotados para arm64-v8a.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
@@ -43,6 +45,9 @@ dependencies {
     implementation(project(":engine:books"))
     implementation(project(":engine:translation"))
     implementation(project(":engine:speech"))
+    implementation(project(":engine:audio"))
+    implementation(project(":engine:tts"))
+    implementation(project(":core:modelpack"))
     implementation(project(":engine:dictionary"))
     implementation(project(":engine:analysis"))
     implementation(project(":feature:library"))
