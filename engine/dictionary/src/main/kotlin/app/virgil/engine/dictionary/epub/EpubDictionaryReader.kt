@@ -27,11 +27,14 @@ import java.util.zip.ZipFile
 object EpubDictionaryReader {
     const val MAX_IMAGE_BYTES = 1_000_000
 
-    /** O arquivo é um zip com `mimetype` no começo (assinatura de EPUB)? */
+    /**
+     * O arquivo é um zip (assinatura `PK\x03\x04`)? EPUBs feitos à mão ou por outras ferramentas nem sempre trazem o
+     * `mimetype` no começo; o que falta de EPUB é dito por [inspect] (ex.: sem container.xml), em vez de um erro de MOBI.
+     */
     fun looksLikeEpub(file: File): Boolean = runCatching {
         file.inputStream().use { ins ->
-            val head = ByteArray(64); val n = ins.read(head)
-            n >= 30 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && String(head, 30, minOf(8, n - 30), Charsets.ISO_8859_1) == "mimetype"
+            val head = ByteArray(4)
+            ins.read(head) == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && head[2].toInt() == 3 && head[3].toInt() == 4
         }
     }.getOrDefault(false)
 
@@ -165,7 +168,8 @@ object EpubDictionaryReader {
             val target = if (href.contains("://") || href.startsWith("mailto:")) null else {
                 val file = if (href.substringBefore('#').isEmpty()) doc else resolve(doc, href.substringBefore('#'))
                 val frag = href.substringAfter('#', "")
-                if (frag.isEmpty()) anchors[file] else anchors["$file#$frag"] ?: anchors[file]
+                // âncora que não existe: o link vira texto (abrir o primeiro verbete do arquivo seria um destino errado)
+                if (frag.isEmpty()) anchors[file] else anchors["$file#$frag"]
             }
             if (target == null) a.unwrap() else { a.clearAttributes(); a.attr("filepos", target.toString()) }
         }

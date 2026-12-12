@@ -62,8 +62,12 @@ internal class DictionaryStore private constructor(val file: File, private val d
     }
 
     companion object {
-        fun open(file: File): DictionaryStore =
-            DictionaryStore(file, SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS))
+        fun open(file: File): DictionaryStore {
+            val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS)
+            // dicionários importados na 0.3 não têm a tabela de imagens (as imagens foram descartadas na época)
+            db.execSQL("CREATE TABLE IF NOT EXISTS images(id INTEGER PRIMARY KEY, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, data BLOB NOT NULL)")
+            return DictionaryStore(file, db)
+        }
 
         /** Cria o arquivo e devolve o escritor. Chame [Writer.finish] ao final; em caso de falha, apague o arquivo. */
         fun create(file: File): Writer {

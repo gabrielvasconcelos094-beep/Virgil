@@ -96,7 +96,7 @@ internal fun DictionaryBlock(
                 built.blocks.getOrNull(k)?.let { b ->
                     DictionaryImageView(
                         images, hit.dictionaryId, b.imageId,
-                        Modifier.padding(vertical = Spacing.xs).size(with(density) { b.width.toDp() }, with(density) { b.height.toDp() }),
+                        Modifier.padding(vertical = Spacing.xs).size(b.width.dp, b.height.dp),
                     )
                 }
             }
@@ -134,8 +134,12 @@ internal fun styled(hit: DictionaryHit, linkColor: Color, glossColor: Color, den
     val text = buildAnnotatedString {
         for (i in rt.text.indices) {
             mapped[i] = length
-            val img = imageAt[i]
-            if (img == null) { append(rt.text[i]); continue }
+            val img = imageAt[i]?.takeIf { it.width > 0 && it.height > 0 }
+            if (img == null) {
+                // imagem sem dimensões conhecidas: o marcador não entra no texto
+                if (rt.text[i] != RichText.IMAGE_CHAR) append(rt.text[i])
+                continue
+            }
             val id = "img-${img.target}-$i"
             val block = img.height > INLINE_IMAGE_MAX_PX
             if (block) {

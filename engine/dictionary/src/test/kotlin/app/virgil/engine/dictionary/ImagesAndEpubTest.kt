@@ -127,9 +127,50 @@ class ImagesAndEpubTest {
         assertTrue(lib.lookup(Language.EN_GB, "dog").single().body.text.contains("cão "))
         // referência cruzada entre arquivos do EPUB -> verbete certo
         val link = cat.body.spans.single { it.style == RichText.Style.Link }
-        assertEquals("dog", lib.entryAt(cat.dictionaryId, link.target!!)!!.headword)
+        val dog = lib.entryAt(cat.dictionaryId, link.target!!)!!
+        assertEquals("dog", dog.headword)
+        // o verbete aberto por referência cruzada também traz as dimensões da imagem (sem elas o cartão não consegue reservar espaço)
+        assertEquals(24 to 24, dog.body.images.single().let { it.width to it.height })
         // link externo vira texto simples
         assertEquals(1, cat.body.spans.count { it.style == RichText.Style.Link })
+    }
+
+    @Test fun referenciaParaAncoraInexistenteViraTexto() = runBlocking {
+        val lib = library()
+        val f = epub(entries = """<idx:entry><idx:orth value="a"><b>a</b></idx:orth> veja <a href="#nada">nada</a></idx:entry><idx:entry><idx:orth value="b"><b>b</b></idx:orth></idx:entry>""")
+        lib.import("x.epub") { f.inputStream() }
+        assertTrue(lib.lookup(Language.EN_GB, "a").single().body.spans.none { it.style == RichText.Style.Link })
+    }
+
+    @Test fun epubSemMimetypeNoInicioAindaEhLidoComoEpub() = runBlocking {
+        val lib = library()
+        val src = epub()
+        val shuffled = File(tmp.root, "sem-mimetype.epub")
+        java.util.zip.ZipFile(src).use { z ->
+            ZipOutputStream(shuffled.outputStream()).use { out ->
+                for (e in z.entries().toList().filter { it.name != "mimetype" } + z.getEntry("mimetype")) {
+                    out.putNextEntry(ZipEntry(e.name)); out.write(z.getInputStream(e).readBytes()); out.closeEntry()
+                }
+            }
+        }
+        lib.import("m.epub") { shuffled.inputStream() }
+        assertTrue(lib.importState.value.toString(), lib.importState.value is ImportState.Done)
+    }
+
+    @Test fun dicionarioDa03SemTabelaDeImagensContinuaFuncionando() = runBlocking {
+        val lib = library()
+        lib.import("old.mobi") { ByteArrayInputStream(MiniMobi.build("t", 9, 0x16, words, images = listOf(gif(4, 14), png(10, 10)))) }
+        val id = lib.dictionaries.value.single().id
+        lib.close()
+        // simula um banco criado pela versão 0.3: sem a tabela images
+        val dbFile = tmp.root.walkTopDown().first { it.name == "$id.db" }
+        android.database.sqlite.SQLiteDatabase.openDatabase(dbFile.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("DROP TABLE images") }
+        val reopened = DictionaryLibrary(dbFile.parentFile!!, tmp.newFolder("cache2"))
+        val hit = reopened.lookup(Language.EN_GB, "cat").single()
+        assertTrue(hit.body.images.isEmpty())                               // sem imagem guardada: o marcador some
+        assertTrue(hit.body.text.contains("gato") && hit.body.text.none { it == RichText.IMAGE_CHAR })
+        assertNull(reopened.image(id, 1))
+        reopened.close()
     }
 
     @Test fun epubSemMarcacaoDeDicionarioEhRecusado() = runBlocking {
@@ -164,6 +205,6 @@ class ImagesAndEpubTest {
 veja <a href="pt2.xhtml#dog">dog</a> e <a href="http://exemplo.org/x">site</a>.</idx:short></idx:entry>
 <idx:entry name="default" scriptable="yes" spell="yes"><idx:short><idx:orth value="bird"><b>bird</b></idx:orth><br/>pássaro <img src="img/missing.png"/></idx:short></idx:entry>
 <!--page-->
-<idx:entry name="default" scriptable="yes" spell="yes"><idx:short><a id="dog"></a><idx:orth value="dog"><b>dog</b></idx:orth><br/><span lang="pt">cão&#160;</span>&amp; amigo</idx:short></idx:entry>"""
+<idx:entry name="default" scriptable="yes" spell="yes"><idx:short><a id="dog"></a><idx:orth value="dog"><b>dog</b></idx:orth><br/><span lang="pt">cão&#160;</span>&amp; amigo <img src="img/cat.png"/></idx:short></idx:entry>"""
     }
 }

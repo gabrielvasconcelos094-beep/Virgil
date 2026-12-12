@@ -17,7 +17,7 @@
 ## Verificado
 - Testes automatizados (host, JVM/Robolectric), todos verdes: `:engine:dictionary` (inclui os testes com o dicionário real,
   via `VIRGIL_TEST_MOBI`), `:feature:reader`, `:feature:settings`, `:core:model`, `:core:data`, `:core:datastore`,
-  `:core:designsystem` e `:app` (23 testes).
+  `:core:designsystem` e `:app` (24 testes). `:engine:dictionary`: 24 testes.
 - **Imagens (MOBI):** leitura do registro `primeiraImagem + N − 1` com MOBI sintético (só as imagens referenciadas são
   gravadas; registro de lixo e `recindex` inexistente ignorados; bytes recuperados idênticos); MOBI KF8 recusado;
   no dicionário real (Porto) o mesmo cálculo extrai o `recindex 2` como GIF de 201 px de largura (o logotipo da editora).
@@ -27,7 +27,14 @@
   `idx:entry` recusado, DRM recusado e ofuscação de fonte aceita, idioma por `x-metadata` e por `dc:language`.
 - **Exibição:** captura Roborazzi do cartão com símbolo em linha e figura em bloco no tema escuro
   (`docs/design/capturas/leitor-dicionario-imagens-escuro.png`) — decodificação real de PNG, legível no escuro.
-  Uma primeira versão sobrepunha a figura ao texto (altura de linha fixa); foi corrigida e a captura refeita.
+  e no tema claro (`leitor-dicionario-imagens-claro.png`). Duas falhas apareceram nas capturas e foram corrigidas: a figura
+  sobrepunha o texto (altura de linha fixa) e saía com 1/3 do tamanho (dp tratado como px).
+- Revisão: referência cruzada para um verbete com imagem traz as dimensões; dicionário importado na 0.3 (sem tabela de
+  imagens) continua abrindo sem falhar; EPUB sem `mimetype` no início é reconhecido; âncora inexistente vira texto
+  (nunca abre outro verbete).
+
+## Importante: dicionários importados na 0.3
+Os que já estão no aparelho foram importados sem imagens. Para ver as imagens, **remova e importe de novo** o dicionário.
 
 ## Não verificado
 - **O importador de EPUB não foi testado com o seu arquivo**: o anexo não chegou à sessão. Foi escrito conforme o formato
@@ -43,4 +50,4 @@ Diga também quais telas ainda incomodam mais na interface.
 
 ## APK
 `dist/Virgil-0.4.0.apk` (versionCode 4, versionName 0.4.0, assinado com a chave de depuração) —
-SHA-256 `0820aaa1246af2caaaf424ffd3d9aa144220ad466afbc1543e215ffae942386f`.
+SHA-256 `f239d9fabb590cd8c8b03f72064c755d225ee1773cfe1cedb5b1c4f6fe362eb6`.

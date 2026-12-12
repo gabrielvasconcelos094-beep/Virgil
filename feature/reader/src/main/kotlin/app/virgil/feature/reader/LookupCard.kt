@@ -92,7 +92,7 @@ internal fun LookupCard(
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Fechar", tint = Virgil.colors.textSecondary) }
             }
-            Column(Modifier.padding(end = Spacing.lg).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(end = Spacing.lg).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                 if (isTerm) {
                     // a fita terracota ao lado do termo: o ponto de apoio do cartão (como o marcador de página de um livro)
                     Row(Modifier.height(IntrinsicSize.Min)) {

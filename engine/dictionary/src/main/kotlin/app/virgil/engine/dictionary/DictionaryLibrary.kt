@@ -171,7 +171,7 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
     override suspend fun entryAt(dictionaryId: String, position: Long): DictionaryHit? = withContext(Dispatchers.IO) {
         val meta = _dictionaries.value.firstOrNull { it.id == dictionaryId } ?: return@withContext null
         val r = runCatching { store(dictionaryId).atPosition(position) }.getOrNull() ?: return@withContext null
-        DictionaryHit(meta.id, meta.title, r.headword, EntryHtml.parse(r.html))
+        DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(store(dictionaryId), EntryHtml.parse(r.html)))
     }
 
     fun close() = synchronized(lock) { open.values.forEach { it.close() }; open.clear() }

@@ -339,7 +339,10 @@ class ReaderTest {
     }
 
     /** Verbete com símbolo em linha e figura em bloco: o cartão mostra as duas imagens (decodificadas de verdade). */
-    @Test fun verbeteComImagensNoCartao() {
+    @Test fun verbeteComImagensNoCartaoEscuro() = verbeteComImagens(true)
+    @Test fun verbeteComImagensNoCartaoClaro() = verbeteComImagens(false)
+
+    private fun verbeteComImagens(dark: Boolean) {
         val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder(), tmp.newFolder())
         val bytes = MiniMobi.build(
             "Mini EN-PT / Imagens", 9, 0x16,
@@ -348,9 +351,9 @@ class ReaderTest {
         )
         runBlocking { lib.import("img.mobi") { java.io.ByteArrayInputStream(bytes) } }
         assertThat(lib.dictionaries.value.single().imageCount).isEqualTo(2)
-        runBlocking { PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())).update { setTheme(ThemeMode.Dark) } }
+        runBlocking { PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())).update { setTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) } }
         compose.setContent {
-            VirgilTheme(ThemeMode.Dark) {
+            VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
@@ -368,7 +371,7 @@ class ReaderTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         Thread.sleep(500); compose.waitForIdle()                         // decodificação das imagens (fora da thread principal)
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-imagens-escuro.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-imagens-${if (dark) "escuro" else "claro"}.png")
         lib.close()
     }
 
