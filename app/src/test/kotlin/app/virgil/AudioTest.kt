@@ -86,6 +86,55 @@ class AudioTest {
         return runBlocking { w.doWork() }
     }
 
+    /** A frase do modo Frase é ouvida na voz neural já gerada: o app localiza o trecho do WAV pela linha do tempo. */
+    @Test fun `modo frase localiza no audio neural o trecho exato da frase`() {
+        ChapterAudioWorker.synthesizerOverride = { _, _, _ -> Tone() }
+        run(0)
+        val store = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
+        val sys = runBlocking { store.find(bookId, 0, AudioEngine.System) }!!
+        // sem áudio neural: nada a localizar (o modo Frase cai na voz do sistema)
+        val bookStore = BookStore(db, files)
+        val doc = runBlocking { bookStore.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        val block = doc.blocks.first { it.text.startsWith("Il était une fois") }
+        val blockIdx = doc.blocks.indexOf(block)
+        val tr = object : app.virgil.engine.translation.Translator {
+            override val status = kotlinx.coroutines.flow.MutableStateFlow<app.virgil.engine.translation.EngineStatus>(app.virgil.engine.translation.EngineStatus.NoModel)
+            override fun translate(request: app.virgil.engine.translation.TranslationRequest) = kotlinx.coroutines.flow.emptyFlow<app.virgil.engine.translation.TranslationEvent>()
+            override fun release() {}
+        }
+        val audio = app.virgil.feature.reader.ReaderAudio(store, app.virgil.engine.audio.ChapterAudioPlayer(), app.virgil.engine.audio.VoiceStore(tmp.newFolder("v")), onOpenModels = {})
+        val second = block.start + "Il était une fois un roi. ".length
+        val vm = app.virgil.feature.reader.StudyViewModel(
+            bookId, app.virgil.feature.reader.StudyMode.Sentence, 0, second, bookStore, app.virgil.core.data.VocabularyRepository(db),
+            app.virgil.core.data.PreferencesRepository(app.virgil.core.datastore.PreferencesStore(ctx)), tr, null, null, null, audio,
+        )
+        val deadline = System.currentTimeMillis() + 10_000
+        while (vm.state.value.unit?.text != "Il avait trois fils.") {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            check(System.currentTimeMillis() < deadline) { "unidade não carregou: ${vm.state.value.unit?.text}" }
+            Thread.sleep(10)
+        }
+        val unit = vm.state.value.unit!!
+        assertThat(runBlocking { vm.neuralSegment(unit) }).isNull()
+
+        // gera "neural": mesmo WAV e linha do tempo, registrados como motor neural
+        val nf = store.fileFor(bookId, 0, AudioEngine.Neural).also { it.parentFile!!.mkdirs() }
+        store.file(sys).copyTo(nf, overwrite = true)
+        File(store.file(sys).path + ".timeline.json").copyTo(File(nf.path + ".timeline.json"), overwrite = true)
+        runBlocking { store.register(bookId, 0, AudioEngine.Neural, "teste", "fr", nf, sys.durationMs) }
+
+        val seg = runBlocking { vm.neuralSegment(unit) }!!
+        val timeline = ChapterAudioGenerator.readTimeline(nf)!!
+        val expected = timeline.cues.single { it.block == blockIdx && it.start >= unit.start && it.end <= unit.end }
+        assertThat(seg.fromMs).isEqualTo(expected.fromMs)
+        assertThat(seg.toMs).isEqualTo(expected.toMs)
+        // e é um recorte próprio: não é o capítulo inteiro nem a primeira frase
+        assertThat(seg.fromMs).isGreaterThan(0)
+        assertThat(seg.toMs).isLessThan(sys.durationMs)
+        assertThat(seg.file.path).isEqualTo(nf.path)
+        vm.javaClass  // mantém o ViewModel vivo até aqui
+    }
+
     @Test fun `gera o audio do capitulo inteiro, registra e apagar nao toca no texto`() {
         val tone = Tone()
         ChapterAudioWorker.synthesizerOverride = { _, _, lang -> assertThat(lang).isEqualTo(Language.FR); tone }

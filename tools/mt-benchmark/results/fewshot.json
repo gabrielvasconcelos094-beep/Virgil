@@ -1,0 +1,318 @@
+{
+ "gemma/flexionada": {
+  "acertos": 9,
+  "total": 12,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "fui",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "comeu",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "teríamos querido",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "Acorda",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormimos",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disse",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "dártelo\ndar-te-o",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "fomos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "dito",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "decolou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "havia estado trabalhando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "gemma/exemplos": {
+  "acertos": 8,
+  "total": 12,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "ontem, eu fui ao mercado com minha irmã",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "ela comeu toda a torta antes do jantar",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "teríamos gostado",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "Ele acorda todas as manhãs às seis horas.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "acordámos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disse-me",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "entregar-te-o",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "foram",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "Ninguém me disse isso.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "o avião decolou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "estava trabalhando lá por anos",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "estavam rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "hymt2/flexionada": {
+  "acertos": 3,
+  "total": 12,
+  "lema": 1,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "va",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "começou, comeu, começou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "querer",
+    "ok": false,
+    "lemma": true
+   },
+   {
+    "word": "steht ... auf",
+    "out": "sai",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormido",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disse",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "dá-lo",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "vindo",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "não disse",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "descolar",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "trabalhando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "hymt2/exemplos": {
+  "acertos": 4,
+  "total": 12,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "vaí",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "comi",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "queria",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "cai para cima",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormimos",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "responderam",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "vou te dar",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "vamos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "não me foi dito",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "voou",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "estivera",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ }
+}

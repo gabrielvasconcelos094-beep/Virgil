@@ -47,7 +47,21 @@ def inflected(family, lang, sentence, word):
         return f"You are a professional {n} ({c}) to Portuguese (pt-BR) translator.\nSentence: {sentence}\n" + core
     return f"Sentence: {sentence}\n" + core
 
-VARIANTS = {"atual": current, "flexionada": inflected}
+SHOTS = (
+    "Examples (note that the answer keeps the tense and person of the sentence, never the infinitive):\n"
+    "Sentence: Hier soir, nous sommes rentrés tard. | Word: \"rentrés\" | Answer: voltamos\n"
+    "Sentence: Sie hat mir gestern geholfen. | Word: \"geholfen\" | Answer: ajudou\n"
+    "Sentence: They will be arriving soon. | Word: \"will be arriving\" | Answer: chegarão\n"
+    "Sentence: Ellos no querían salir. | Word: \"querían\" | Answer: queriam\n")
+
+def fewshot(family, lang, sentence, word):
+    n, c = LANG_EN[lang], LANG_CODE_TG[lang]
+    core = (SHOTS + f"Now the real one.\nSentence: {sentence} | Word: \"{word}\" ({n}) | Answer (Brazilian Portuguese, inflected as in the sentence, one to four words, nothing else):")
+    if family == "gemma":
+        return f"You are a professional {n} ({c}) to Portuguese (pt-BR) translator.\n" + core
+    return core
+
+VARIANTS = {"flexionada": inflected, "exemplos": fewshot}
 
 def main():
     ap = argparse.ArgumentParser()

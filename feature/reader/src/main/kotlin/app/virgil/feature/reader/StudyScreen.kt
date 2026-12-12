@@ -112,6 +112,7 @@ fun StudyRoute(
     speech: SpeechEngine?,
     ipa: IpaSource?,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
+    audio: ReaderAudio? = null,
     onClose: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
     /** Troca de modo na posição atual (capítulo, offset); quem navega também grava a preferência. */
@@ -119,7 +120,7 @@ fun StudyRoute(
 ) {
     val vm: StudyViewModel = viewModel(
         key = "study-$bookId-$mode-$startChapter-$startOffset",
-        factory = viewModelFactory { initializer { StudyViewModel(bookId, mode, startChapter, startOffset, store, vocabulary, preferences, translator, speech, ipa, dictionary) } },
+        factory = viewModelFactory { initializer { StudyViewModel(bookId, mode, startChapter, startOffset, store, vocabulary, preferences, translator, speech, ipa, dictionary, audio) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
@@ -152,12 +153,11 @@ internal fun StudyScreen(
     val marked = remember(marks, state.language, colors) {
         if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(state.language ?: Language.EN_GB), MarkPaint.of(colors))
     }
-    val sentence = state.mode == StudyMode.Sentence
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // Barra de cima: sair · linha fina de progresso com um ponto · posição
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, if (sentence) "Sair do modo frase" else "Sair do modo parágrafo") }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Sair do modo frase") }
                 ProgressLine(state.progress, Modifier.weight(1f))
                 Text(
                     if (state.units.isNotEmpty()) "${state.index + 1}/${state.units.size}" else "",
@@ -191,7 +191,7 @@ internal fun StudyScreen(
                                 .verticalScroll(rememberScrollState())
                                 .padding(start = Spacing.screen + 4.dp, end = Spacing.screen + 4.dp, top = Spacing.xl, bottom = 120.dp),
                         ) {
-                            val size = if (sentence) fontSizeSp * 1.45f else fontSizeSp * 1.1f
+                            val size = fontSizeSp * 1.45f
                             TappableText(
                                 text = u.text,
                                 selection = state.lookup?.selection?.takeIf { it.blockIndex == state.index }?.let { it.start until it.end },
@@ -221,7 +221,8 @@ internal fun StudyScreen(
 
         // Pílula flutuante: anterior · ouvir a unidade inteira · próxima · velocidade · modo
         var modeMenu by remember { mutableStateOf(false) }
-        val unitPlaying = vm.isUnitSpeaking(speaking)
+        val neuralPlaying by vm.neuralPlaying.collectAsStateWithLifecycle()
+        val unitPlaying = vm.isUnitSpeaking(speaking) || neuralPlaying
         Surface(
             shape = RoundedCornerShape(32.dp), color = colors.surfaceRaised, shadowElevation = 10.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, colors.divider),
@@ -229,7 +230,7 @@ internal fun StudyScreen(
         ) {
             Row(Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = vm::previous, enabled = state.hasPrevious) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, if (sentence) "Frase anterior" else "Parágrafo anterior")
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Frase anterior")
                 }
                 if (vm.hasSpeech) {
                     FilledIconButton(
@@ -238,7 +239,7 @@ internal fun StudyScreen(
                     ) { Icon(if (unitPlaying) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (unitPlaying) "Parar" else "Ouvir") }
                 }
                 IconButton(onClick = vm::next, enabled = state.hasNext) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, if (sentence) "Próxima frase" else "Próximo parágrafo")
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Próxima frase")
                 }
                 TextButton(onClick = {
                     val i = Rates.indexOfFirst { abs(it - rate) < 0.01f }

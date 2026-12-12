@@ -87,11 +87,10 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
     val destination = backStack?.destination
     val showBar = TopLevels.any { t -> destination?.hierarchy?.any { it.hasRoute(t.routeClass) } == true }
 
-    // Destino de cada modo de leitura: rolagem (e página) no leitor; frase e parágrafo na tela de estudo.
+    // Destino de cada modo de leitura: rolagem (e página) no leitor; frase na tela de estudo.
     // chapter < 0 = retomar da posição salva do livro.
     fun destinationFor(bookId: Long, mode: ReadingMode, chapter: Int, offset: Int): Any = when (mode) {
         ReadingMode.Sentence -> StudyDest(bookId, "Sentence", chapter, offset)
-        ReadingMode.Paragraph -> StudyDest(bookId, "Paragraph", chapter, offset)
         ReadingMode.Scroll, ReadingMode.Page -> ReaderDest(bookId)
     }
     val openScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -235,6 +234,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     bookId = d.bookId, mode = app.virgil.feature.reader.StudyMode.valueOf(d.mode), startChapter = d.chapter.takeIf { it >= 0 }, startOffset = d.offset.takeIf { d.chapter >= 0 },
                     store = container.bookStore, vocabulary = container.vocabulary, preferences = container.preferences,
                     translator = container.translator, speech = container.speech, ipa = container.ipa, dictionary = container.dictionaries,
+                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }) },
                     onClose = { nav.popBackStack() }, onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                     onSwitchMode = { mode, c, o -> switchMode(d.bookId, mode, c, o, fromStudy = true) },
                 )

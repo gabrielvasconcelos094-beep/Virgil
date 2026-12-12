@@ -38,8 +38,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Modo de estudo: uma frase ou um parágrafo por vez, com a tradução logo abaixo. */
-enum class StudyMode { Sentence, Paragraph }
+/** Modo de estudo: uma frase por vez, com a tradução logo abaixo. */
+enum class StudyMode { Sentence }
 
 /** Unidade de estudo: trecho [start, end) do bloco [blockIndex] do capítulo. */
 data class StudyUnit(val blockIndex: Int, val start: Int, val end: Int, val text: String, val heading: Boolean)
@@ -90,13 +90,18 @@ class StudyViewModel(
     private val speech: SpeechEngine? = null,
     private val ipa: IpaSource? = null,
     private val dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
+    /** Áudio de capítulo gerado: se houver um com voz neural, é ele que toca a frase (ver [speakUnit]). */
+    private val audio: ReaderAudio? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StudyUiState(mode = mode))
     val state: StateFlow<StudyUiState> = _state.asStateFlow()
     val prefs: StateFlow<AppPreferences?> = prefsRepo.preferences.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val speaking: StateFlow<String?> = speech?.speaking ?: MutableStateFlow(null)
     val voiceReady: StateFlow<Boolean> = speech?.ready ?: MutableStateFlow(false)
-    val hasSpeech: Boolean get() = speech != null
+    val hasSpeech: Boolean get() = speech != null || audio != null
+    /** Uma frase do áudio neural está tocando. */
+    val neuralPlaying: StateFlow<Boolean> = (audio?.player?.state ?: MutableStateFlow(app.virgil.engine.audio.PlaybackState()))
+        .map { it.playing && it.segment }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private var opened: OpenedBook? = null
     private var segmenter = TextSegmenter(Language.EN_GB)
@@ -151,7 +156,7 @@ class StudyViewModel(
     internal fun units(doc: ChapterDoc): List<StudyUnit> = doc.blocks.flatMapIndexed { bi, b ->
         if (b.type == BlockType.Image || b.type == BlockType.Separator || b.text.isBlank()) return@flatMapIndexed emptyList()
         val heading = b.type == BlockType.Heading
-        if (mode == StudyMode.Paragraph || heading) {
+        if (heading) {
             val t = b.text.trim()
             val s = b.text.indexOf(t)
             listOf(StudyUnit(bi, s, s + t.length, t, heading))
@@ -221,6 +226,7 @@ class StudyViewModel(
     fun toggleAutoRead() { studyAutoRead = !studyAutoRead; if (studyAutoRead) speakUnit() }
 
     private fun stopAll() {
+        if (neuralPlaying.value) audio?.player?.stop()
         unitJob?.cancel(); prefetchJob?.cancel(); lookupJob?.cancel(); ipaJob?.cancel()
         speech?.stop()
     }
@@ -228,7 +234,7 @@ class StudyViewModel(
     private fun key(u: StudyUnit) = "${_state.value.chapterIndex}:${u.blockIndex}:${u.start}"
 
     private fun requestFor(u: StudyUnit) = TranslationRequest(
-        kind = if (mode == StudyMode.Paragraph) SelectionKind.Paragraph else SelectionKind.Sentence,
+        kind = SelectionKind.Sentence,
         language = opened?.language ?: Language.EN_GB, text = u.text,
         bookId = opened?.book?.id, chapterIndex = _state.value.chapterIndex,
     )
@@ -294,10 +300,30 @@ class StudyViewModel(
     /** Toca (ou repete) a unidade inteira; tocar enquanto fala interrompe. */
     fun speakUnit() {
         val u = _state.value.unit ?: return
-        val engine = speech ?: return
+        if (neuralPlaying.value) { audio?.player?.stop(); return }
         val id = unitSpeechId()
-        if (speaking.value == id) { engine.stop(); return }
-        say(u.text, id)
+        if (speaking.value == id) { speech?.stop(); return }
+        viewModelScope.launch {
+            val seg = neuralSegment(u)
+            if (seg != null) {
+                speech?.stop()
+                audio!!.player.play(seg.audioId, seg.file, startMs = seg.fromMs, speed = 1f, endMs = seg.toMs)
+            } else if (speech != null) say(u.text, id)
+        }
+    }
+
+    /** Trecho do áudio neural do capítulo que corresponde a esta frase, segundo a linha do tempo gravada na geração. */
+    data class NeuralSegment(val audioId: Long, val file: java.io.File, val fromMs: Long, val toMs: Long)
+
+    suspend fun neuralSegment(u: StudyUnit): NeuralSegment? {
+        val a = audio ?: return null
+        val row = a.store.find(bookId, _state.value.chapterIndex, app.virgil.engine.audio.AudioEngine.Neural) ?: return null
+        val file = a.store.file(row)
+        if (!file.isFile) return null
+        val timeline = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.virgil.engine.tts.ChapterAudioGenerator.readTimeline(file) } ?: return null
+        val cues = timeline.cues.filter { it.block == u.blockIndex && it.start < u.end && it.end > u.start }
+        if (cues.isEmpty()) return null
+        return NeuralSegment(row.id, file, cues.minOf { it.fromMs }, cues.maxOf { it.toMs })
     }
 
     private fun say(text: String, id: String) {
@@ -318,7 +344,7 @@ class StudyViewModel(
         val sel = TextSelection(s.index, w.first, w.last + 1, SelectionKind.Word)
         if (s.lookup?.selection == sel) { closeLookup(); return }
         val term = u.text.substring(w.first, w.last + 1)
-        val context = if (mode == StudyMode.Sentence) u.text else segmenter.sentenceAround(u.text, w.first, w.last + 1).let { u.text.substring(it.first, it.last + 1) }
+        val context = u.text
         val speechId = "word:${s.index}:${w.first}"
         val showIpa = ipa != null && prefs.value?.speech?.showIpa != false
         prefetchJob?.cancel()
@@ -423,7 +449,7 @@ class StudyViewModel(
         val u = s.unit
         val book = opened ?: error("livro não aberto")
         val block = u?.let { doc?.blocks?.getOrNull(it.blockIndex) }
-        val sentenceTranslation = if (mode == StudyMode.Sentence) (s.translation as? TranslationUi.Ready)?.text else null
+        val sentenceTranslation = (s.translation as? TranslationUi.Ready)?.text
         return vocabulary.saveLookup(
             term = term, language = book.language ?: Language.EN_GB, kind = SelectionKind.Word,
             translation = translation, sentence = context, sentenceTranslation = sentenceTranslation,

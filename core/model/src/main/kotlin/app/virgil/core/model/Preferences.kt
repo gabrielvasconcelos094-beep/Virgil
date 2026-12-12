@@ -11,12 +11,11 @@ enum class ReadingFont(val labelPt: String) {
 
 enum class TextAlign { Start, Justify }
 
-/** Como o livro é lido: rolagem contínua, páginas que passam para o lado, ou unidade a unidade (frase, parágrafo). */
+/** Como o livro é lido: rolagem contínua, páginas que passam para o lado, ou uma frase por vez. */
 enum class ReadingMode(val labelPt: String) {
     Scroll("Modo de rolagem"),
     Page("Modo página"),
     Sentence("Modo frase"),
-    Paragraph("Modo parágrafo"),
 }
 
 /** Onde aparece a tradução de uma palavra tocada no texto. */

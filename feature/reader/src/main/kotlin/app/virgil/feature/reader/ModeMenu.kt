@@ -20,19 +20,18 @@ import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.model.ReadingMode
 
 /** Modos de leitura que a tela oferece (todos funcionam; um modo só entra aqui quando está implementado). */
-internal val OfferedModes: List<ReadingMode> = listOf(ReadingMode.Page, ReadingMode.Sentence, ReadingMode.Paragraph, ReadingMode.Scroll)
+internal val OfferedModes: List<ReadingMode> = listOf(ReadingMode.Page, ReadingMode.Sentence, ReadingMode.Scroll)
 
 internal val ReadingMode.hint: String
     get() = when (this) {
         ReadingMode.Scroll -> "Texto contínuo, rolando"
         ReadingMode.Page -> "Páginas, passando para o lado"
         ReadingMode.Sentence -> "Uma frase por vez, com a tradução"
-        ReadingMode.Paragraph -> "Um parágrafo por vez, passando para o lado"
     }
 
-internal fun StudyMode.asReadingMode(): ReadingMode = if (this == StudyMode.Sentence) ReadingMode.Sentence else ReadingMode.Paragraph
+internal fun StudyMode.asReadingMode(): ReadingMode = ReadingMode.Sentence
 
-/** Menu "Modo página / frase / parágrafo / rolagem", o mesmo em todos os modos. */
+/** Menu "Modo página / frase / rolagem", o mesmo em todos os modos. */
 @Composable
 internal fun ReadingModeMenu(
     expanded: Boolean,

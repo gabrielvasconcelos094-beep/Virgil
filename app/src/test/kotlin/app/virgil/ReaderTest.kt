@@ -684,38 +684,6 @@ class ReaderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/modo-frase-palavra-escuro.png")
     }
 
-    @Test fun modoParagrafoUsaParagrafoInteiroEMostraTela() {
-        val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val tr = EchoTranslator()
-        val prefs = PreferencesRepository(PreferencesStore(ctx))
-        compose.setContent {
-            VirgilTheme(ThemeMode.Light) {
-                app.virgil.feature.reader.StudyRoute(
-                    bookId = bookId, mode = app.virgil.feature.reader.StudyMode.Paragraph, startChapter = 0, startOffset = 0,
-                    store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs,
-                    translator = tr, speech = FakeSpeech(mutableListOf()), ipa = null, onClose = {}, onOpenTranslationSettings = {},
-                )
-            }
-        }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("[pt] Chapter I").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("1/", substring = true).assertIsDisplayed()
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Próximo parágrafo")).performTouchInput { click() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("[pt] " + chapter1[0]).fetchSemanticsNodes().isNotEmpty() }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/modo-paragrafo.png")
-        assertThat(tr.requests.first { it.text == chapter1[0] }.kind).isEqualTo(app.virgil.core.model.SelectionKind.Paragraph)
-        // Ocultar e revelar a tradução
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Ocultar tradução")).performTouchInput { click() }
-        compose.waitUntil(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Mostrar tradução")).fetchSemanticsNodes().isNotEmpty() }
-        assertThat(compose.onAllNodesWithText("[pt] " + chapter1[0]).fetchSemanticsNodes()).isEmpty()
-        // desligada, a tradução da unidade não chama o modelo de novo ao mudar de unidade
-        val before = tr.requests.size
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Próximo parágrafo")).performTouchInput { click() }
-        compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
-        assertThat(tr.requests.size).isEqualTo(before)
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Mostrar tradução")).performTouchInput { click() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("[pt] " + chapter1[1]).fetchSemanticsNodes().isNotEmpty() }
-    }
-
     /** Avança o looper principal do Robolectric até a condição valer (view models fora de composição). */
     private fun awaitMain(condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 10_000

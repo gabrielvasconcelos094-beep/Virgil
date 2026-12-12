@@ -83,7 +83,7 @@ class PreferencesStore(context: Context) {
                     rate = p[K.speechRate] ?: d.speech.rate,
                     voices = decodeVoices(p[K.speechVoices]),
                 ),
-                readingMode = p[K.readingMode].toEnum(d.readingMode),
+                readingMode = p[K.readingMode].let { if (it == "Paragraph") "Sentence" else it }.toEnum(d.readingMode),
                 translationStyle = p[K.translationStyle].toEnum(d.translationStyle),
                 autoTranslateUnits = p[K.autoTranslateUnits] ?: d.autoTranslateUnits,
                 wordSource = p[K.wordSource].toEnum(d.wordSource),

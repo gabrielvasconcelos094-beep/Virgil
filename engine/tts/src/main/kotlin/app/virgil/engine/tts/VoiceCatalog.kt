@@ -34,7 +34,7 @@ object VoiceCatalog : PackCatalog {
         fun url(path: String) = "https://huggingface.co/Xenova/mms-tts-${v.code}/resolve/${v.revision}/$path"
         PackManifest(
             id = idOf(v.language), kind = PackKind.Voice, version = "mms-tts-${v.code}@${v.revision.take(7)}",
-            title = "Voz neural · ${v.language.displayNamePt}", languages = listOf(v.language.tag), engine = ENGINE,
+            title = "Voz neural · ${v.language.displayNamePt}" + if (v.language == Language.EN_GB) " (sotaque não britânico; para britânico use a voz do sistema)" else "", languages = listOf(v.language.tag), engine = ENGINE,
             license = LICENSE, licenseNotice = LICENSE_NOTICE_PT,
             files = listOf(
                 PackFile("onnx/model.onnx", v.model.first, v.model.second, url("onnx/model.onnx")),

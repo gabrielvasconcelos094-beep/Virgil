@@ -27,6 +27,8 @@ data class PlaybackState(
     val block: Int? = null,
     val offset: Int? = null,
     val error: String? = null,
+    /** Tocando só um trecho do áudio (uma frase), e não o capítulo todo. */
+    val segment: Boolean = false,
 )
 
 /**
@@ -39,11 +41,16 @@ class ChapterAudioPlayer {
     private var player: MediaPlayer? = null
     private var ticker: Job? = null
     private var timeline: AudioTimeline? = null
+    private var segmentEndMs: Long? = null
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
-    fun play(audioId: Long, file: File, startMs: Long = 0, speed: Float = _state.value.speed) {
+    /**
+     * Toca [file] a partir de [startMs]. Com [endMs], toca só esse trecho (uma frase, localizada pela linha do tempo) e para sozinho.
+     */
+    fun play(audioId: Long, file: File, startMs: Long = 0, speed: Float = _state.value.speed, endMs: Long? = null) {
         release()
+        segmentEndMs = endMs
         if (!file.isFile) { _state.value = PlaybackState(error = "O arquivo de áudio não está mais no aparelho."); return }
         timeline = ChapterAudioGenerator.readTimeline(file)
         val p = MediaPlayer()
@@ -58,8 +65,8 @@ class ChapterAudioPlayer {
             runCatching { p.playbackParams = PlaybackParams().setSpeed(speed) }
             p.start()
         }.onFailure { _state.value = PlaybackState(error = "Não foi possível reproduzir este áudio (${it.message})."); return }
-        _state.value = PlaybackState(audioId = audioId, playing = true, positionMs = startMs, durationMs = p.duration.toLong(), speed = speed)
-        ticker = scope.launch { while (isActive) { tick(); delay(250) } }
+        _state.value = PlaybackState(audioId = audioId, playing = true, positionMs = startMs, durationMs = p.duration.toLong(), speed = speed, segment = endMs != null)
+        ticker = scope.launch { while (isActive) { tick(); delay(if (endMs != null) 50 else 250) } }
     }
 
     fun pause() { player?.let { if (it.isPlaying) it.pause() }; _state.value = _state.value.copy(playing = false) }
@@ -76,11 +83,13 @@ class ChapterAudioPlayer {
     private fun tick() {
         val p = player ?: return
         val pos = runCatching { p.currentPosition.toLong() }.getOrDefault(0L)
+        val end = segmentEndMs
+        if (end != null && pos >= end) { stop(); return }
         val cue = timeline?.cueAt(pos)
         _state.value = _state.value.copy(positionMs = pos, block = cue?.block, offset = cue?.start)
     }
 
-    fun stop() { release(); _state.value = PlaybackState(speed = _state.value.speed) }
+    fun stop() { release(); segmentEndMs = null; _state.value = PlaybackState(speed = _state.value.speed) }
 
     private fun release() {
         ticker?.cancel(); ticker = null

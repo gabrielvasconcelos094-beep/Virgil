@@ -84,14 +84,11 @@ class NavigationTest {
         compose.onNodeWithText("Pride and Prejudice").performClick()
         waitDesc("Sair do modo frase")
 
-        // frase → parágrafo
+        // o modo parágrafo não existe mais no menu
         compose.onNodeWithContentDescription("Modo de leitura").performClick()
-        compose.onNodeWithText("Modo parágrafo").performClick()
-        waitDesc("Sair do modo parágrafo")
-        assertThat(runBlocking { container.preferences.preferences.first().readingMode }).isEqualTo(ReadingMode.Paragraph)
+        assertThat(compose.onAllNodesWithText("Modo parágrafo").fetchSemanticsNodes()).isEmpty()
 
-        // parágrafo → rolagem (leitor)
-        compose.onNodeWithContentDescription("Modo de leitura").performClick()
+        // frase → rolagem (leitor)
         compose.onNodeWithText("Modo de rolagem").performClick()
         waitText("Mr. Bennet replied that he had not.")
 
