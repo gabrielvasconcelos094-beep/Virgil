@@ -96,6 +96,12 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
         db.vocabulary().update(e.copy(translation = translation.trim(), updatedAt = clock()))
     }
 
+    /** Preenche a tradução só se ainda estiver vazia (palavra marcada antes de a tradução chegar). */
+    suspend fun setTranslationIfEmpty(id: Long, translation: String) {
+        val e = db.vocabulary().get(id) ?: return
+        if (e.translation.isBlank()) db.vocabulary().update(e.copy(translation = translation.trim(), updatedAt = clock()))
+    }
+
     suspend fun setState(id: Long, state: LearningState) = db.vocabulary().setState(id, state.name, clock())
 
     /**

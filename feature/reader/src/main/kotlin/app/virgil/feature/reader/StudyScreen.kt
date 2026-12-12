@@ -101,11 +101,12 @@ fun StudyRoute(
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val speaking by vm.speaking.collectAsStateWithLifecycle()
+    val marks by vm.marks.collectAsStateWithLifecycle()
     val leave = { vm.leave(); onClose() }
     BackHandler { if (state.lookup != null) vm.closeLookup() else leave() }
     StudyScreen(
         state = state, rate = prefs?.speech?.rate ?: 0.9f, fontSizeSp = prefs?.reading?.fontSizeSp ?: 19f,
-        speaking = speaking, vm = vm, onClose = leave, onOpenTranslationSettings = onOpenTranslationSettings, dictionary = dictionary,
+        speaking = speaking, vm = vm, onClose = leave, onOpenTranslationSettings = onOpenTranslationSettings, dictionary = dictionary, marks = marks,
     )
 }
 
@@ -119,8 +120,13 @@ internal fun StudyScreen(
     onClose: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
+    marks: Map<String, app.virgil.core.model.MarkKind> = emptyMap(),
 ) {
     val unit = state.unit
+    val colors = Virgil.colors
+    val marked = remember(marks, state.language, colors) {
+        if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(state.language ?: app.virgil.core.model.Language.EN_GB), MarkPaint.of(colors))
+    }
     Box(Modifier.fillMaxSize().background(Virgil.colors.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // Cabeçalho: sair, modo, posição
@@ -162,7 +168,7 @@ internal fun StudyScreen(
                                 fontFamily = VirgilFonts.Literata, fontSize = size.sp, lineHeight = (size * 1.5f).sp,
                                 color = Virgil.colors.textReading, hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph,
                             ),
-                            onTap = vm::tapWord,
+                            onTap = vm::tapWord, marked = marked,
                         )
                         Spacer(Modifier.height(Spacing.lg))
                         // Tradução menor, abaixo; pode ser ocultada
@@ -224,7 +230,7 @@ internal fun StudyScreen(
                     onPlay = vm::speakWord,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary)
+                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary, mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown)
             }
         }
     }
@@ -255,12 +261,13 @@ private fun TranslationText(t: TranslationUi, sizeSp: Float, onOpenSettings: () 
 
 /** Texto com palavras tocáveis: o deslocamento real do toque no layout decide a palavra. */
 @Composable
-private fun TappableText(text: String, selection: IntRange?, style: TextStyle, onTap: (Int) -> Unit) {
+private fun TappableText(text: String, selection: IntRange?, style: TextStyle, onTap: (Int) -> Unit, marked: MarkedWords? = null) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val selColor = Virgil.colors.selection
-    val annotated: AnnotatedString = remember(text, selection, selColor) {
+    val annotated: AnnotatedString = remember(text, selection, selColor, marked) {
         buildAnnotatedString {
             append(text)
+            applyMarks(text, marked)
             if (selection != null && selection.first >= 0 && selection.last < text.length) {
                 addStyle(SpanStyle(background = selColor), selection.first, selection.last + 1)
             }

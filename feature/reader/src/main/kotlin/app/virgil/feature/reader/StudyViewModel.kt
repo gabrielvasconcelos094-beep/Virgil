@@ -6,6 +6,7 @@ import app.virgil.core.data.PreferencesRepository
 import app.virgil.core.data.VocabularyRepository
 import app.virgil.core.model.AppPreferences
 import app.virgil.core.model.Language
+import app.virgil.core.model.MarkKind
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.BookStore
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -96,7 +99,13 @@ class StudyViewModel(
     private var lookupJob: Job? = null
     private var ipaJob: Job? = null
     private var dictJob: Job? = null
-    private var savedLookup: Pair<TextSelection, Long>? = null
+    private val marker = WordMarker(viewModelScope, vocabulary)
+    private val languageFlow = MutableStateFlow<Language?>(null)
+
+    /** Palavras marcadas do idioma do livro (chave normalizada → tipo), para realçar no texto. */
+    val marks: StateFlow<Map<String, MarkKind>> = languageFlow
+        .flatMapLatest { l -> if (l == null) flowOf(emptyMap()) else vocabulary.marks(l) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     /** Traduções já obtidas nesta sessão (o cache persistente fica no motor). */
     private val done = HashMap<String, String>()
     private val position = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -108,6 +117,7 @@ class StudyViewModel(
             opened = book
             val language = book.language ?: Language.EN_GB
             segmenter = TextSegmenter(language)
+            languageFlow.value = language
             translator?.warmUp(language)
             (ipa as? app.virgil.engine.speech.LexiconIpaSource)?.let { launch { it.preload(language) } }
             _state.update { it.copy(language = book.language, chapterCount = book.chapters.size) }
@@ -284,7 +294,11 @@ class StudyViewModel(
         val showIpa = ipa != null && prefs.value?.speech?.showIpa != false
         prefetchJob?.cancel()
         lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
-        savedLookup = null
+        marker.begin(
+            sel, term, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
+            create = { createEntry(sel, term, context, null) },
+            onSaved = { saved -> _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: st.lookup) } },
+        )
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }
         if (prefs.value?.speech?.autoPlay != false) say(term, speechId)
@@ -305,7 +319,7 @@ class StudyViewModel(
                 if (_state.value.lookup?.selection != sel) return@launch
                 if (dictionaryFirst && hits.any { !it.approximate }) {
                     _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
-                    if (prefs.value?.autoSaveLookups == true) saveWord()
+                    _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
                 } else beginWordTranslation(sel, term, context, s.chapterIndex)
             }
             return
@@ -343,11 +357,7 @@ class StudyViewModel(
                     is TranslationEvent.Failed -> TranslationUi.Failed(ev.message)
                 }
                 _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = ui) ?: st.lookup) }
-                if (ev is TranslationEvent.Done) {
-                    val saved = savedLookup
-                    if (saved != null && saved.first == sel) vocabulary.setTranslation(saved.second, ev.text)
-                    else if (prefs.value?.autoSaveLookups == true) saveWord()
-                }
+                if (ev is TranslationEvent.Done) marker.fill(sel, ev.text)
             }
             // A consulta da palavra pode ter interrompido a tradução da unidade: retoma.
             if (_state.value.translation !is TranslationUi.Ready) translateCurrent()
@@ -363,27 +373,46 @@ class StudyViewModel(
     fun closeLookup() {
         lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
         if (_state.value.lookup != null) speech?.stop()
+        marker.reset()
         _state.update { it.copy(lookup = null) }
         if (_state.value.translation !is TranslationUi.Ready) translateCurrent()
     }
 
-    /** Salva a palavra com a frase original e, quando já traduzida, a tradução da frase (modo frase). */
-    fun saveWord() {
+    /** Grava a palavra com a frase original e, quando já traduzida, a tradução da frase (modo frase). */
+    private suspend fun createEntry(sel: TextSelection, term: String, context: String?, translation: String?): Long {
         val s = _state.value
-        val l = s.lookup ?: return
-        val u = s.unit ?: return
-        val book = opened ?: return
-        val block = doc?.blocks?.getOrNull(u.blockIndex) ?: return
+        val u = s.unit
+        val book = opened ?: error("livro não aberto")
+        val block = u?.let { doc?.blocks?.getOrNull(it.blockIndex) }
         val sentenceTranslation = if (mode == StudyMode.Sentence) (s.translation as? TranslationUi.Ready)?.text else null
+        return vocabulary.saveLookup(
+            term = term, language = book.language ?: Language.EN_GB, kind = SelectionKind.Word,
+            translation = translation, sentence = context, sentenceTranslation = sentenceTranslation,
+            bookId = book.book.id, chapterIndex = s.chapterIndex, charOffset = (block?.start ?: 0) + (u?.start ?: 0) + sel.start,
+        )
+    }
+
+    fun saveWord() {
+        val l = _state.value.lookup ?: return
+        val sel = l.selection
         viewModelScope.launch {
-            val id = vocabulary.saveLookup(
-                term = l.text, language = book.language ?: Language.EN_GB, kind = SelectionKind.Word,
-                translation = savedTranslation(l), sentence = l.context, sentenceTranslation = sentenceTranslation,
-                bookId = book.book.id, chapterIndex = s.chapterIndex, charOffset = block.start + u.start + l.selection.start,
-            )
-            savedLookup = l.selection to id
+            marker.ensure(sel) { createEntry(sel, l.text, l.context, savedTranslation(l)) }
+            _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(saved = true) ?: st.lookup) }
+        }
+    }
+
+    /** Edita a marca da palavra aberta: "não sei o significado" ou "não sei a pronúncia". */
+    fun markWord(kind: MarkKind) {
+        val l = _state.value.lookup ?: return
+        marker.mark(l.selection, kind, create = { createEntry(l.selection, l.text, l.context, savedTranslation(l)) }) {
             _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: st.lookup) }
         }
+    }
+
+    /** "Já sei": tira o realce; a palavra continua no vocabulário como conhecida. */
+    fun markKnown() {
+        val l = _state.value.lookup ?: return
+        marker.known(l.selection, then = ::closeLookup)
     }
 
     /** Posição alcançada (capítulo, offset), para o leitor tradicional continuar dali. */

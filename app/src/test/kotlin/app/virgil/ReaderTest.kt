@@ -131,17 +131,52 @@ class ReaderTest {
         compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.18f, height / 2f))
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Salvar no vocabulário").fetchSemanticsNodes().isNotEmpty() }
+        // A palavra já fica marcada no toque ("não sei o significado"), sem apertar nada.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Tradução local ainda não disponível: nenhum modelo de tradução instalado.").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-consulta.png")
-
-        compose.onNodeWithText("Salvar no vocabulário").performTouchInput { click() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isNotEmpty() }
         val saved = runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }
         assertThat(saved).hasSize(1)
         assertThat(saved[0].term).isEqualTo("Bennet")
         assertThat(saved[0].context_sentence).isEqualTo("Mr. Bennet replied that he had not.")
         assertThat(saved[0].book_id).isEqualTo(bookId)
+        assertThat(saved[0].lookup_count).isEqualTo(1)
+        fun entry() = runBlocking { db.vocabulary().find("en-GB", "bennet")!! }
+        assertThat(entry().markKind).isEqualTo("Meaning")
+
+        // Editar a marca: "não sei a pronúncia".
+        compose.onNodeWithText("Não sei a pronúncia").performTouchInput { click() }
+        awaitMain { entry().markKind == "Pronunciation" }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-marca-pronuncia.png")
+
+        // Tocar de novo na mesma palavra fecha o cartão; tocar outra vez reabre sem contar nova consulta.
+        compose.onAllNodesWithText("Mr. Bennet replied that he had not.")[0].performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height * 0.3f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodesWithText("Mr. Bennet replied that he had not.")[0].performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height * 0.3f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isNotEmpty() }
+        assertThat(entry().lookupCount).isEqualTo(1)
+        assertThat(entry().markKind).isEqualTo("Pronunciation")
+
+        // "Já sei": o realce some e a palavra continua no vocabulário como conhecida.
+        compose.onNodeWithText("Já sei").performTouchInput { click() }
+        awaitMain { entry().state == "Known" }
+        assertThat(runBlocking { vocab.marks(app.virgil.core.model.Language.EN_GB).first() }).isEmpty()
+        assertThat(entry().lookupCount).isEqualTo(1)
+
+        // Marcar de novo traz a palavra de volta ao realce.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodesWithText("Mr. Bennet replied that he had not.")[0].performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height * 0.3f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Não sei o significado").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Não sei o significado").performTouchInput { click() }
+        awaitMain { entry().state != "Known" && entry().markKind == "Meaning" }
+        assertThat(runBlocking { vocab.marks(app.virgil.core.model.Language.EN_GB).first() }).containsExactly("bennet", app.virgil.core.model.MarkKind.Meaning)
 
         // Frase: expande a seleção a partir da palavra.
         compose.onNodeWithText("Frase").performTouchInput { click() }

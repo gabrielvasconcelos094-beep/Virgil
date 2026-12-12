@@ -7,6 +7,7 @@ import app.virgil.core.data.VocabularyRepository
 import app.virgil.core.database.entity.BookmarkEntity
 import app.virgil.core.model.AppPreferences
 import app.virgil.core.model.Language
+import app.virgil.core.model.MarkKind
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.model.ThemeMode
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -115,6 +117,14 @@ class ReaderViewModel(
     private var dictJob: Job? = null
     /** Entrada de vocabulário já gravada para a consulta aberta (seleção → id). */
     private var savedLookup: Pair<TextSelection, Long>? = null
+    /** Palavras: marcadas no toque (ver [WordMarker]); expressões seguem por [savedLookup]. */
+    private val marker = WordMarker(viewModelScope, vocabulary)
+    private val languageFlow = MutableStateFlow<Language?>(null)
+
+    /** Palavras marcadas do idioma do livro (chave normalizada → tipo), para realçar no texto. */
+    val marks: StateFlow<Map<String, MarkKind>> = languageFlow
+        .flatMapLatest { l -> if (l == null) flowOf(emptyMap()) else vocabulary.marks(l) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** Id do que está sendo falado agora (null = silêncio). */
     val speaking: StateFlow<String?> = speech?.speaking ?: MutableStateFlow(null)
@@ -157,6 +167,7 @@ class ReaderViewModel(
             // Léxico IPA do idioma do livro já em memória antes do primeiro toque.
             (ipa as? app.virgil.engine.speech.LexiconIpaSource)?.let { src -> launch { src.preload(book.language ?: Language.EN_GB) } }
             bookIdFlow.value = book.book.id
+            languageFlow.value = book.language ?: Language.EN_GB
             _state.update {
                 it.copy(
                     title = book.book.title, author = book.book.author, language = book.language, chapterCount = book.chapters.size,
@@ -325,6 +336,7 @@ class ReaderViewModel(
         } else null
         translateJob?.cancel()
         savedLookup = null
+        marker.reset()
         val available = translator?.status?.value.let { it != null && it !is EngineStatus.NoModel && it !is EngineStatus.Unsupported }
         val initial = when {
             !translate -> TranslationUi.Working
@@ -339,6 +351,14 @@ class ReaderViewModel(
             it.copy(
                 lookup = LookupUi(sel, text, context, initial, saved = false, ipa = if (wantsIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId),
                 controlsVisible = false,
+            )
+        }
+        // A palavra tocada já fica marcada ("não sei o significado"); a tradução entra depois, quando chegar.
+        if (translate && sel.kind == SelectionKind.Word) {
+            marker.begin(
+                sel, text, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
+                create = { createEntry(sel, text, context) },
+                onSaved = { saved -> _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: s.lookup) } },
             )
         }
         // 1) áudio imediatamente (independe do modelo de tradução); 2) IPA; 3) tradução quando pronta.
@@ -362,7 +382,7 @@ class ReaderViewModel(
                 if (_state.value.lookup?.selection != sel) return@launch
                 if (dictionaryFirst && hits.any { !it.approximate }) {
                     _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
-                    if (prefs.value?.autoSaveLookups == true) saveSelection()
+                    _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
                 } else beginTranslation(sel, text, context, translate)
             }
             return
@@ -411,7 +431,8 @@ class ReaderViewModel(
                 }
                 _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = ui) ?: s.lookup) }
                 // Salvamento automático no vocabulário (desativável nas Configurações).
-                if (ev is TranslationEvent.Done && (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression)) {
+                if (ev is TranslationEvent.Done && sel.kind == SelectionKind.Word) marker.fill(sel, ev.text)
+                else if (ev is TranslationEvent.Done && sel.kind == SelectionKind.Expression) {
                     val saved = savedLookup
                     // Já salva com o resumo do dicionário: a tradução da IA a substitui (sem nova contagem de consulta).
                     if (saved != null && saved.first == sel) vocabulary.setTranslation(saved.second, ev.text)
@@ -452,23 +473,50 @@ class ReaderViewModel(
         translateJob?.cancel()
         lastWordSelection = null
         dragAnchor = null
+        marker.reset()
         _state.update { it.copy(lookup = null) }
+    }
+
+    /** Grava a seleção atual (palavra ou expressão) no vocabulário, uma única vez por consulta. */
+    private suspend fun createEntry(sel: TextSelection, text: String, context: String?, translation: String? = null): Long {
+        val book = opened ?: error("livro não aberto")
+        val block = _state.value.doc?.blocks?.getOrNull(sel.blockIndex)
+        return vocabulary.saveLookup(
+            term = text, language = book.language ?: Language.EN_GB, kind = sel.kind,
+            translation = translation, sentence = context, sentenceTranslation = null,
+            bookId = book.book.id, chapterIndex = _state.value.chapterIndex, charOffset = (block?.start ?: 0) + sel.start,
+        )
     }
 
     fun saveSelection() {
         val l = _state.value.lookup ?: return
-        val book = opened ?: return
+        if (opened == null) return
         if (l.selection.kind != SelectionKind.Word && l.selection.kind != SelectionKind.Expression) return
-        val block = _state.value.doc?.blocks?.getOrNull(l.selection.blockIndex) ?: return
+        if (_state.value.doc?.blocks?.getOrNull(l.selection.blockIndex) == null) return
+        val sel = l.selection
         viewModelScope.launch {
-            val id = vocabulary.saveLookup(
-                term = l.text, language = book.language ?: Language.EN_GB, kind = l.selection.kind,
-                translation = savedTranslation(l), sentence = l.context, sentenceTranslation = null,
-                bookId = book.book.id, chapterIndex = _state.value.chapterIndex, charOffset = block.start + l.selection.start,
-            )
-            savedLookup = l.selection to id
+            if (sel.kind == SelectionKind.Word) {
+                marker.ensure(sel) { createEntry(sel, l.text, l.context, savedTranslation(l)) }
+            } else {
+                savedLookup = sel to createEntry(sel, l.text, l.context, savedTranslation(l))
+            }
+            _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(saved = true) ?: s.lookup) }
+        }
+    }
+
+    /** Edita a marca da palavra aberta no cartão: "não sei o significado" ou "não sei a pronúncia". */
+    fun markWord(kind: MarkKind) {
+        val l = _state.value.lookup ?: return
+        if (l.selection.kind != SelectionKind.Word) return
+        marker.mark(l.selection, kind, create = { createEntry(l.selection, l.text, l.context, savedTranslation(l)) }) {
             _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: s.lookup) }
         }
+    }
+
+    /** "Já sei": tira o realce; a palavra continua no vocabulário como conhecida. */
+    fun markKnown() {
+        val l = _state.value.lookup ?: return
+        marker.known(l.selection, then = ::clearSelection)
     }
 
     // ------------------------------------------------------------------ marcadores

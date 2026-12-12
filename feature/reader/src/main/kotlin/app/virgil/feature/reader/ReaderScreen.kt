@@ -170,6 +170,7 @@ private fun ReaderScreen(
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
     var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type"
+    val marks by vm.marks.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     Immersive(hidden = !state.controlsVisible && sheet == null)
 
@@ -232,7 +233,7 @@ private fun ReaderScreen(
                     contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (state.lookup != null) 260.dp else 24.dp),
                     gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression) },
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
-                    onNextChapter = vm::nextChapter,
+                    onNextChapter = vm::nextChapter, marks = marks,
                 )
             }
         }
@@ -269,7 +270,11 @@ private fun ReaderScreen(
                     onPlay = vm::speak,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary)
+                LookupCard(
+                    l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls,
+                    onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary,
+                    mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown,
+                )
             }
         }
     }

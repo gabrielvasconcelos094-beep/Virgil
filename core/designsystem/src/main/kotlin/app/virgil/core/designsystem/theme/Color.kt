@@ -32,6 +32,8 @@ data class VirgilColors(
     val divider: Color,
     val selection: Color,        // fundo da palavra selecionada no leitor
     val savedWordUnderline: Color,
+    val markMeaning: Color,      // realce da palavra marcada "não sei o significado" (mel)
+    val markPronunciation: Color, // realce da palavra marcada "não sei a pronúncia" (sálvia, com sublinhado)
     val error: Color,
     val isDark: Boolean,
 )
@@ -53,6 +55,8 @@ val PaperAndForest = VirgilColors(
     divider = Color(0xFFDDD6C9),
     selection = Color(0x33B77955),
     savedWordUnderline = Color(0x9984917A),
+    markMeaning = Color(0x66E2B84C),
+    markPronunciation = Color(0x4D84917A),
     error = Color(0xFFA4483A),
     isDark = false,
 )
@@ -74,6 +78,8 @@ val MidnightLibrary = VirgilColors(
     divider = Color(0xFF39423B),
     selection = Color(0x40CE956F),
     savedWordUnderline = Color(0x8071836D),
+    markMeaning = Color(0x59D8B24A),
+    markPronunciation = Color(0x7371836D),
     error = Color(0xFFD98A7C),
     isDark = true,
 )

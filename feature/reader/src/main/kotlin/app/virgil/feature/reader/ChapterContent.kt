@@ -82,8 +82,12 @@ fun ChapterContent(
     isLastChapter: Boolean,
     onNextChapter: () -> Unit,
     modifier: Modifier = Modifier,
+    marks: Map<String, app.virgil.core.model.MarkKind> = emptyMap(),
 ) {
     val colors = Virgil.colors
+    val marked = remember(marks, language, colors) {
+        if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(language ?: Language.EN_GB), MarkPaint.of(colors))
+    }
     val base = remember(prefs, language, colors) {
         TextStyle(
             fontFamily = VirgilFonts.reading(prefs.font),
@@ -123,7 +127,7 @@ fun ChapterContent(
             val sel = selection?.takeIf { it.blockIndex == index }
             BlockView(
                 block = block, index = index, base = base, prefs = prefs, selection = sel, gestures = gestures,
-                imagePath = imagePath, paragraphGap = paragraphGap,
+                imagePath = imagePath, paragraphGap = paragraphGap, marked = marked,
             )
         }
         item(key = "footer") {
@@ -142,6 +146,7 @@ private fun BlockView(
     gestures: TextGestures,
     imagePath: (String) -> String,
     paragraphGap: androidx.compose.ui.unit.Dp,
+    marked: MarkedWords?,
 ) {
     val colors = Virgil.colors
     val margin = prefs.horizontalMarginDp.dp
@@ -164,7 +169,7 @@ private fun BlockView(
         }
         else -> {
             val style = styleFor(block, base)
-            val annotated = remember(block, selection, colors) { annotate(block, selection, colors.selection, colors.secondaryInk) }
+            val annotated = remember(block, selection, colors, marked) { annotate(block, selection, colors.selection, colors.secondaryInk, marked) }
             val textModifier = Modifier
             val bottomGap = when (block.type) {
                 BlockType.Heading -> 18.dp
@@ -250,9 +255,16 @@ private fun styleFor(block: Block, base: TextStyle): TextStyle = when (block.typ
     else -> base
 }
 
-internal fun annotate(block: Block, selection: TextSelection?, selectionColor: androidx.compose.ui.graphics.Color, noteColor: androidx.compose.ui.graphics.Color): AnnotatedString =
+internal fun annotate(
+    block: Block,
+    selection: TextSelection?,
+    selectionColor: androidx.compose.ui.graphics.Color,
+    noteColor: androidx.compose.ui.graphics.Color,
+    marked: MarkedWords? = null,
+): AnnotatedString =
     buildAnnotatedString {
         append(block.text)
+        applyMarks(block.text, marked)
         val len = block.text.length
         block.spans.forEach { sp ->
             val s = sp.start.coerceIn(0, len)

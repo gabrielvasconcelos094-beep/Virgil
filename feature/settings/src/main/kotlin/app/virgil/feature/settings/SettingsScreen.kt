@@ -156,7 +156,7 @@ fun SettingsScreen(
 
         Divider()
         SectionLabel("Vocabulário")
-        SwitchRow("Salvar consultas automaticamente", "Palavras e expressões consultadas no leitor entram no vocabulário", prefs.autoSaveLookups) { onAutoSave(it) }
+        SwitchRow("Marcar palavras tocadas como \"não sei\"", "Cada palavra tocada entra no vocabulário e fica realçada no texto até você tocar nela e escolher \"Já sei\"", prefs.autoSaveLookups) { onAutoSave(it) }
 
         Divider()
         SectionLabel("Widget da tela inicial")

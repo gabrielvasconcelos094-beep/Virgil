@@ -53,6 +53,7 @@ import app.virgil.engine.speech.VoiceAvailability
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.designsystem.theme.VirgilFonts
+import app.virgil.core.model.MarkKind
 import app.virgil.core.model.SelectionKind
 
 /**
@@ -72,6 +73,10 @@ internal fun LookupCard(
     onTranslateInContext: () -> Unit = {},
     onOpenDictionaryEntry: (dictionaryId: String, position: Long) -> Unit = { _, _ -> },
     dictionaryImages: app.virgil.engine.dictionary.DictionarySource? = null,
+    /** Marca atual da palavra (null = sem realce). Só palavras têm marca. */
+    mark: MarkKind? = null,
+    onMark: (MarkKind) -> Unit = {},
+    onKnown: () -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val isTerm = l.selection.kind == SelectionKind.Word || l.selection.kind == SelectionKind.Expression
@@ -121,6 +126,14 @@ internal fun LookupCard(
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = VirgilFonts.Literata, fontStyle = FontStyle.Italic),
                         color = Virgil.colors.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+            if (l.selection.kind == SelectionKind.Word && l.saved) {
+                // edição rápida da marca: o que a palavra tem de difícil para quem lê
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = Spacing.sm, end = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    MarkKind.entries.forEach { k -> QuietChip(k.labelPt, mark == k) { onMark(k) } }
+                    QuietChip("Já sei", false, onClick = onKnown)
                 }
             }
             Row(Modifier.padding(top = Spacing.sm, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
