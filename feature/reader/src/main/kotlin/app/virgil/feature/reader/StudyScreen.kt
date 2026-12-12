@@ -1,6 +1,27 @@
 package app.virgil.feature.reader
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import app.virgil.core.model.ReadingMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -93,6 +114,8 @@ fun StudyRoute(
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     onClose: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
+    /** Troca de modo na posição atual (capítulo, offset); quem navega também grava a preferência. */
+    onSwitchMode: (ReadingMode, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     val vm: StudyViewModel = viewModel(
         key = "study-$bookId-$mode-$startChapter-$startOffset",
@@ -107,6 +130,7 @@ fun StudyRoute(
     StudyScreen(
         state = state, rate = prefs?.speech?.rate ?: 0.9f, fontSizeSp = prefs?.reading?.fontSizeSp ?: 19f,
         speaking = speaking, vm = vm, onClose = leave, onOpenTranslationSettings = onOpenTranslationSettings, dictionary = dictionary, marks = marks,
+        onSwitchMode = { m -> vm.leave(); val (c, o) = vm.currentPosition() ?: (state.chapterIndex to 0); onSwitchMode(m, c, o) },
     )
 }
 
@@ -121,95 +145,108 @@ internal fun StudyScreen(
     onOpenTranslationSettings: () -> Unit,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     marks: Map<String, app.virgil.core.model.MarkKind> = emptyMap(),
+    onSwitchMode: (ReadingMode) -> Unit = {},
 ) {
     val unit = state.unit
     val colors = Virgil.colors
     val marked = remember(marks, state.language, colors) {
-        if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(state.language ?: app.virgil.core.model.Language.EN_GB), MarkPaint.of(colors))
+        if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(state.language ?: Language.EN_GB), MarkPaint.of(colors))
     }
-    Box(Modifier.fillMaxSize().background(Virgil.colors.background)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // Cabeçalho: sair, modo, posição
+    val sentence = state.mode == StudyMode.Sentence
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // Barra de cima: sair · linha fina de progresso com um ponto · posição
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Voltar ao leitor") }
-                Column(Modifier.weight(1f)) {
-                    Text(if (state.mode == StudyMode.Sentence) "Frase a frase" else "Parágrafo a parágrafo", style = MaterialTheme.typography.titleSmall, color = Virgil.colors.textPrimary)
-                    state.chapterTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-                if (state.units.isNotEmpty()) {
-                    Text(
-                        "${state.index + 1} / ${state.units.size}",
-                        style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textSecondary,
-                        modifier = Modifier.padding(end = Spacing.md),
-                    )
-                }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, if (sentence) "Sair do modo frase" else "Sair do modo parágrafo") }
+                ProgressLine(state.progress, Modifier.weight(1f))
+                Text(
+                    if (state.units.isNotEmpty()) "${state.index + 1}/${state.units.size}" else "",
+                    style = MaterialTheme.typography.labelMedium, color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = Spacing.md),
+                )
             }
-            VirgilDivider()
 
             when {
-                state.error != null -> Text(state.error, color = Virgil.colors.textSecondary, modifier = Modifier.padding(Spacing.screen))
+                state.error != null -> Text(state.error, color = colors.textSecondary, modifier = Modifier.padding(Spacing.screen))
                 state.loading || unit == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (state.loading) CircularProgressIndicator(color = Virgil.colors.secondary, strokeWidth = 2.dp)
+                    if (state.loading) CircularProgressIndicator(color = colors.secondary, strokeWidth = 2.dp)
                     else TranslationText(state.translation, 15f, onOpenTranslationSettings)
                 }
                 else -> {
-                    Column(
-                        Modifier.weight(1f).fillMaxWidth()
-                            .swipeUnits { if (it < 0) vm.next() else vm.previous() }
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = Spacing.screen, vertical = Spacing.xl),
-                    ) {
-                        // Original em destaque; palavras tocáveis
-                        val size = if (state.mode == StudyMode.Sentence) fontSizeSp * 1.25f else fontSizeSp * 1.05f
-                        TappableText(
-                            text = unit.text,
-                            selection = state.lookup?.selection?.takeIf { it.blockIndex == state.index }?.let { it.start until it.end },
-                            style = TextStyle(
-                                fontFamily = VirgilFonts.Literata, fontSize = size.sp, lineHeight = (size * 1.5f).sp,
-                                color = Virgil.colors.textReading, hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph,
-                            ),
-                            onTap = vm::tapWord, marked = marked,
-                        )
-                        Spacer(Modifier.height(Spacing.lg))
-                        // Tradução menor, abaixo; pode ser ocultada
-                        if (state.translationVisible) {
-                            TranslationText(state.translation, (size * 0.72f).coerceAtLeast(14f), onOpenTranslationSettings)
-                        } else {
-                            TextButton(onClick = vm::toggleTranslation, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                                Text("Mostrar tradução", style = MaterialTheme.typography.labelLarge)
+                    // Troca de unidade com um deslize curto para o lado em que o leitor caminha.
+                    AnimatedContent(
+                        targetState = Triple(state.chapterIndex, state.index, unit),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        transitionSpec = {
+                            val forward = targetState.first > initialState.first || (targetState.first == initialState.first && targetState.second >= initialState.second)
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(tween(200)) { it / 6 * dir } + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(160)) { -it / 6 * dir } + fadeOut(tween(120)))
+                        },
+                        label = "unidade",
+                    ) { (_, _, u) ->
+                        Column(
+                            Modifier.fillMaxSize()
+                                .swipeUnits { if (it < 0) vm.next() else vm.previous() }
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = Spacing.screen + 4.dp, end = Spacing.screen + 4.dp, top = Spacing.xl, bottom = 120.dp),
+                        ) {
+                            val size = if (sentence) fontSizeSp * 1.45f else fontSizeSp * 1.1f
+                            TappableText(
+                                text = u.text,
+                                selection = state.lookup?.selection?.takeIf { it.blockIndex == state.index }?.let { it.start until it.end },
+                                style = TextStyle(
+                                    fontFamily = VirgilFonts.Literata, fontSize = size.sp, lineHeight = (size * 1.45f).sp,
+                                    color = colors.textReading, hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph,
+                                ),
+                                onTap = vm::tapWord, marked = marked,
+                            )
+                            Spacer(Modifier.height(Spacing.lg))
+                            TranslateToggle(state.translationVisible, vm::toggleTranslation)
+                            // Tradução da palavra tocada: entre a frase e a tradução da frase.
+                            val gloss = state.lookup?.let { l -> savedTranslation(l)?.let { l.text to it } }
+                            if (gloss != null) {
+                                Spacer(Modifier.height(Spacing.md))
+                                WordGloss(gloss.first, gloss.second, (size * 0.62f).coerceAtLeast(15f))
+                            }
+                            if (state.translationVisible) {
+                                Spacer(Modifier.height(Spacing.md))
+                                TranslationText(state.translation, (size * 0.62f).coerceAtLeast(15f), onOpenTranslationSettings)
                             }
                         }
                     }
                 }
             }
+        }
 
-            // Controles: anterior · velocidade · ouvir · tradução · próxima
-            VirgilDivider()
-            val unitPlaying = vm.isUnitSpeaking(speaking)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        // Pílula flutuante: anterior · ouvir a unidade inteira · próxima · velocidade · modo
+        var modeMenu by remember { mutableStateOf(false) }
+        val unitPlaying = vm.isUnitSpeaking(speaking)
+        Surface(
+            shape = RoundedCornerShape(32.dp), color = colors.surfaceRaised, shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.divider),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.lg),
+        ) {
+            Row(Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = vm::previous, enabled = state.hasPrevious) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, if (state.mode == StudyMode.Sentence) "Frase anterior" else "Parágrafo anterior")
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, if (sentence) "Frase anterior" else "Parágrafo anterior")
+                }
+                if (vm.hasSpeech) {
+                    FilledIconButton(
+                        onClick = vm::speakUnit, enabled = unit != null, modifier = Modifier.size(52.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+                    ) { Icon(if (unitPlaying) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (unitPlaying) "Parar" else "Ouvir") }
+                }
+                IconButton(onClick = vm::next, enabled = state.hasNext) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, if (sentence) "Próxima frase" else "Próximo parágrafo")
                 }
                 TextButton(onClick = {
                     val i = Rates.indexOfFirst { abs(it - rate) < 0.01f }
                     vm.setRate(Rates[(i + 1).mod(Rates.size)])
-                }) { Text("${"%.2f".format(rate).trimEnd('0').trimEnd('.', ',')}×", style = MaterialTheme.typography.labelLarge) }
-                if (vm.hasSpeech) {
-                    FilledTonalIconButton(onClick = vm::speakUnit, modifier = Modifier.size(52.dp), enabled = unit != null) {
-                        Icon(if (unitPlaying) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp, if (unitPlaying) "Parar" else "Ouvir")
-                    }
-                }
-                IconButton(onClick = vm::toggleTranslation) {
-                    Icon(
-                        if (state.translationVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        if (state.translationVisible) "Ocultar tradução" else "Mostrar tradução",
-                    )
-                }
-                IconButton(onClick = vm::next, enabled = state.hasNext) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, if (state.mode == StudyMode.Sentence) "Próxima frase" else "Próximo parágrafo")
+                }) { Text("${"%.2f".format(rate).trimEnd('0').trimEnd('.', ',')}×", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary) }
+                Box {
+                    IconButton(onClick = { modeMenu = true }) { Icon(Icons.Outlined.AutoStories, "Modo de leitura") }
+                    ReadingModeMenu(modeMenu, { modeMenu = false }, state.mode.asReadingMode(), onSwitchMode)
                 }
             }
         }
@@ -233,6 +270,61 @@ internal fun StudyScreen(
                 LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary, mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown)
             }
         }
+    }
+}
+
+/** Linha fina de progresso com um ponto na ponta (o fio do livro). */
+@Composable
+private fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
+    val p = progress.coerceIn(0f, 1f)
+    val c = Virgil.colors
+    Box(
+        modifier.height(12.dp).clearAndSetSemantics { contentDescription = "Progresso do livro: ${(p * 100).toInt()}%" },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(c.divider))
+        Box(Modifier.fillMaxWidth(p).height(3.dp).clip(CircleShape).background(c.primary))
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.weight(p.coerceAtLeast(0.001f)))
+            Box(Modifier.size(9.dp).clip(CircleShape).background(c.primary))
+            if (p < 1f) Spacer(Modifier.weight((1f - p).coerceAtLeast(0.001f)))
+        }
+    }
+}
+
+/** Botão sob a frase: liga ou desliga a tradução automática das unidades. */
+@Composable
+private fun TranslateToggle(on: Boolean, onClick: () -> Unit) {
+    val c = Virgil.colors
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp))
+            .background(if (on) c.primary.copy(alpha = 0.12f) else c.surfaceSunken)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = if (on) "Ocultar tradução" else "Mostrar tradução" }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Translate, null, Modifier.size(18.dp), tint = if (on) c.primary else c.textSecondary)
+        Text(if (on) "Tradução ligada" else "Traduzir", style = MaterialTheme.typography.labelLarge, color = if (on) c.primary else c.textSecondary)
+    }
+}
+
+/** A palavra tocada e o seu significado curto, logo abaixo da frase. */
+@Composable
+private fun WordGloss(word: String, gloss: String, sizeSp: Float) {
+    val c = Virgil.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 4.dp).width(3.dp).height((sizeSp * 1.3f).dp).clip(RoundedCornerShape(2.dp)).background(c.accent))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textPrimary)) { append(word) }
+                append("  ")
+                append(gloss)
+            },
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.4f).sp), color = c.textSecondary,
+            maxLines = 4, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

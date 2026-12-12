@@ -45,6 +45,8 @@ import app.virgil.feature.settings.LicensesScreen
 import app.virgil.feature.settings.SettingsRoute
 import app.virgil.feature.settings.TranslationModelRoute
 import app.virgil.feature.vocabulary.VocabularyRoute
+import app.virgil.core.model.ReadingMode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
@@ -81,6 +83,30 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
     val showBar = TopLevels.any { t -> destination?.hierarchy?.any { it.hasRoute(t.routeClass) } == true }
+
+    // Destino de cada modo de leitura: rolagem (e página) no leitor; frase e parágrafo na tela de estudo.
+    // chapter < 0 = retomar da posição salva do livro.
+    fun destinationFor(bookId: Long, mode: ReadingMode, chapter: Int, offset: Int): Any = when (mode) {
+        ReadingMode.Sentence -> StudyDest(bookId, "Sentence", chapter, offset)
+        ReadingMode.Paragraph -> StudyDest(bookId, "Paragraph", chapter, offset)
+        ReadingMode.Scroll, ReadingMode.Page -> ReaderDest(bookId)
+    }
+    val openScope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Abre o livro direto no modo salvo (sem passar pelo leitor), para o Voltar sempre cair na biblioteca. */
+    fun openBook(id: Long, fromDetails: Boolean = false) {
+        openScope.launch {
+            val mode = container.preferences.preferences.first().readingMode
+            val dest = destinationFor(id, mode, -1, 0)
+            if (fromDetails) nav.navigate(dest) { popUpTo<BookDetailsDest> { inclusive = true } } else nav.navigate(dest)
+        }
+    }
+    /** Troca de modo substitui a tela atual (Voltar continua levando à biblioteca) e leva a posição junto. */
+    fun switchMode(bookId: Long, mode: ReadingMode, chapter: Int, offset: Int, fromStudy: Boolean) {
+        container.appScope.launch { container.preferences.update { setReadingMode(mode) } }
+        app.virgil.feature.reader.StudyHandoff.position.value = app.virgil.feature.reader.StudyHandoff.Position(bookId, chapter, offset)
+        val dest = destinationFor(bookId, mode, chapter, offset)
+        if (fromStudy) nav.navigate(dest) { popUpTo<StudyDest> { inclusive = true } } else nav.navigate(dest) { popUpTo<ReaderDest> { inclusive = true } }
+    }
 
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val widgetScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -135,7 +161,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                         repo = container.library,
                         store = container.bookStore,
                         imports = container.imports,
-                        onOpenBook = { id -> nav.navigate(ReaderDest(id)) },
+                        onOpenBook = { id -> openBook(id) },
                         onOpenSettings = { nav.navigate(SettingsDest) },
                         onBookDetails = { id -> nav.navigate(BookDetailsDest(id)) },
                     )
@@ -171,7 +197,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     speech = container.speech,
                     ipa = container.ipa,
                     dictionary = container.dictionaries,
-                    onStudy = { mode, c, o -> nav.navigate(StudyDest(dest.bookId, mode.name, c, o)) },
+                    onSwitchMode = { mode, c, o -> switchMode(dest.bookId, mode, c, o, fromStudy = false) },
                     imageRoot = { rel -> java.io.File(container.booksRoot, rel).absolutePath },
                     onBack = { nav.popBackStack() },
                     onOpenTranslationSettings = { nav.navigate(TranslationDest) },
@@ -183,7 +209,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                 SafeArea(includeBottom = true) {
                     BookDetailsRoute(
                         bookId = id, insights = container.insights, onBack = { nav.popBackStack() },
-                        onRead = { nav.navigate(ReaderDest(id)) { popUpTo<BookDetailsDest> { inclusive = true } } },
+                        onRead = { openBook(id, fromDetails = true) },
                         onSetLevel = { nav.navigate(SettingsDest) },
                     )
                 }
@@ -194,10 +220,11 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             composable<StudyDest> { entry ->
                 val d = entry.toRoute<StudyDest>()
                 app.virgil.feature.reader.StudyRoute(
-                    bookId = d.bookId, mode = app.virgil.feature.reader.StudyMode.valueOf(d.mode), startChapter = d.chapter, startOffset = d.offset,
+                    bookId = d.bookId, mode = app.virgil.feature.reader.StudyMode.valueOf(d.mode), startChapter = d.chapter.takeIf { it >= 0 }, startOffset = d.offset.takeIf { d.chapter >= 0 },
                     store = container.bookStore, vocabulary = container.vocabulary, preferences = container.preferences,
                     translator = container.translator, speech = container.speech, ipa = container.ipa, dictionary = container.dictionaries,
                     onClose = { nav.popBackStack() }, onOpenTranslationSettings = { nav.navigate(TranslationDest) },
+                    onSwitchMode = { mode, c, o -> switchMode(d.bookId, mode, c, o, fromStudy = true) },
                 )
             }
             composable<SpeechDest> {

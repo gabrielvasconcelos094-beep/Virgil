@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -51,7 +53,10 @@ data class StudyUiState(
     val units: List<StudyUnit> = emptyList(),
     val index: Int = 0,
     val translation: TranslationUi = TranslationUi.NoModel,
-    val translationVisible: Boolean = true,
+    /** Tradução automática das unidades ligada (preferência): desligada, o modelo não é chamado para a unidade. */
+    val translationVisible: Boolean = false,
+    /** Progresso no livro (0..1) pela unidade atual. */
+    val progress: Float = 0f,
     /** Consulta de palavra dentro da unidade (seleção relativa ao texto da unidade; blockIndex = índice da unidade). */
     val lookup: LookupUi? = null,
 ) {
@@ -125,6 +130,14 @@ class StudyViewModel(
             val offset = startOffset ?: book.position?.charOffset ?: 0
             loadChapter(chapter, atOffset = offset)
         }
+        // Tradução automática das unidades: liga/desliga pela preferência (e retoma ou interrompe o modelo).
+        viewModelScope.launch {
+            prefsRepo.preferences.map { it.autoTranslateUnits }.distinctUntilChanged().collect { on ->
+                _state.update { it.copy(translationVisible = on) }
+                if (on) { if (_state.value.unit != null) translateCurrent() }
+                else { unitJob?.cancel(); prefetchJob?.cancel() }
+            }
+        }
         viewModelScope.launch {
             position.filterNotNull().debounce(800).collect { (c, o) -> opened?.let { store.savePosition(it, c, o) } }
         }
@@ -185,11 +198,19 @@ class StudyViewModel(
         val s = _state.value
         val unit = s.units.getOrNull(i) ?: return
         stopAll()
-        _state.update { it.copy(index = i, lookup = null) }
+        // A tradução da unidade anterior não pode ficar na tela: usa a do cache ou espera (a tradução pode estar desligada).
+        val cached = done["${s.chapterIndex}:${unit.blockIndex}:${unit.start}"]?.let { TranslationUi.Ready(it, fromCache = true) }
+        _state.update { it.copy(index = i, lookup = null, translation = cached ?: TranslationUi.Working, progress = progressOf(it.chapterIndex, i, it.units.size, it.chapterCount)) }
         doc?.let { d -> position.value = s.chapterIndex to d.blocks[unit.blockIndex].start + unit.start }
         translateCurrent()
         if (prefs.value?.speech?.autoPlay == true && studyAutoRead) speakUnit()
     }
+
+    private fun progressOf(chapter: Int, index: Int, units: Int, chapters: Int): Float =
+        if (chapters <= 0 || units <= 0) 0f else ((chapter + (index + 1f) / units) / chapters).coerceIn(0f, 1f)
+
+    /** Vale o estado da tela (já reflete a preferência, e fica desligado até ela carregar). */
+    private fun autoTranslate() = _state.value.translationVisible
 
     /** Lê em voz alta cada unidade ao avançar (desligado por padrão; alternado na tela). */
     var studyAutoRead: Boolean = false
@@ -214,6 +235,7 @@ class StudyViewModel(
 
     /** Traduz a unidade atual (cache primeiro) e, ao terminar, pré-traduz a seguinte. */
     private fun translateCurrent() {
+        if (!autoTranslate()) return
         val s = _state.value
         val u = s.unit ?: return
         done[key(u)]?.let { _state.update { st -> st.copy(translation = TranslationUi.Ready(it, fromCache = true)) }; prefetch(s.index + 1); return }
@@ -244,7 +266,7 @@ class StudyViewModel(
     private fun prefetch(i: Int) {
         val u = _state.value.units.getOrNull(i) ?: return
         val t = translator ?: return
-        if (!engineAvailable() || done.containsKey(key(u)) || _state.value.lookup != null) return
+        if (!autoTranslate() || !engineAvailable() || done.containsKey(key(u)) || _state.value.lookup != null) return
         val k = key(u)
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
@@ -252,7 +274,12 @@ class StudyViewModel(
         }
     }
 
-    fun toggleTranslation() = _state.update { it.copy(translationVisible = !it.translationVisible) }
+    /** Botão de traduzir sob a frase: liga ou desliga a tradução automática (vale para as próximas unidades também). */
+    fun toggleTranslation() {
+        val on = !autoTranslate()
+        _state.update { it.copy(translationVisible = on) }
+        viewModelScope.launch { prefsRepo.update { setAutoTranslateUnits(on) } }
+    }
 
     // ------------------------------------------------------------------ voz
 

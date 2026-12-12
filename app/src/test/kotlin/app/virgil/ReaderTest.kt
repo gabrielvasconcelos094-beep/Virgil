@@ -482,6 +482,41 @@ class ReaderTest {
         app.virgil.feature.reader.StudyHandoff.position.value = null
     }
 
+    /** Modo frase na tela: a tradução da palavra fica entre a frase e a tradução da frase; palavras marcadas são realçadas. */
+    @Test fun modoFraseMostraAPalavraEntreAFraseEATraducao() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        val block = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
+        val tr = EchoTranslator()
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
+                app.virgil.feature.reader.StudyRoute(
+                    bookId = bookId, mode = app.virgil.feature.reader.StudyMode.Sentence, startChapter = 0, startOffset = block.start,
+                    store = store, vocabulary = VocabularyRepository(db), preferences = PreferencesRepository(PreferencesStore(ctx)),
+                    translator = tr, speech = FakeSpeech(mutableListOf()), ipa = null, onClose = {}, onOpenTranslationSettings = {},
+                )
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("[pt] Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.42f, height * 0.2f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().size >= 2 }
+        fun top(text: String, substring: Boolean = false) =
+            compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().minOf { it.boundsInRoot.top }
+        val sentenceTop = top("Mr. Bennet replied that he had not.")
+        val glossTop = top("respondeu", substring = true)
+        val translationTop = top("[pt] Mr. Bennet replied that he had not.")
+        assertThat(glossTop).isGreaterThan(sentenceTop)
+        assertThat(glossTop).isLessThan(translationTop)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/modo-frase-palavra-claro.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/modo-frase-palavra-escuro.png")
+    }
+
     @Test fun modoParagrafoUsaParagrafoInteiroEMostraTela() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val tr = EchoTranslator()
@@ -496,17 +531,22 @@ class ReaderTest {
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("[pt] Chapter I").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("1 / ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1/", substring = true).assertIsDisplayed()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Próximo parágrafo")).performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("[pt] " + chapter1[0]).fetchSemanticsNodes().isNotEmpty() }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/modo-paragrafo.png")
         assertThat(tr.requests.first { it.text == chapter1[0] }.kind).isEqualTo(app.virgil.core.model.SelectionKind.Paragraph)
         // Ocultar e revelar a tradução
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Ocultar tradução")).performTouchInput { click() }
-        compose.waitUntil(2_000) { compose.onAllNodesWithText("Mostrar tradução").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Mostrar tradução")).fetchSemanticsNodes().isNotEmpty() }
         assertThat(compose.onAllNodesWithText("[pt] " + chapter1[0]).fetchSemanticsNodes()).isEmpty()
-        compose.onNodeWithText("Mostrar tradução").performTouchInput { click() }
-        compose.waitUntil(2_000) { compose.onAllNodesWithText("[pt] " + chapter1[0]).fetchSemanticsNodes().isNotEmpty() }
+        // desligada, a tradução da unidade não chama o modelo de novo ao mudar de unidade
+        val before = tr.requests.size
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Próximo parágrafo")).performTouchInput { click() }
+        compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+        assertThat(tr.requests.size).isEqualTo(before)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Mostrar tradução")).performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("[pt] " + chapter1[1]).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Avança o looper principal do Robolectric até a condição valer (view models fora de composição). */
