@@ -6,10 +6,18 @@ import android.net.Uri
 import android.os.StatFs
 import app.virgil.core.database.VirgilDatabase
 import app.virgil.core.database.entity.InstalledModelEntity
+import app.virgil.core.modelpack.ImportResult
+import app.virgil.core.modelpack.PackCatalog
+import app.virgil.core.modelpack.PackSink
+import app.virgil.core.modelpack.PackSource
+import app.virgil.core.modelpack.PackTransfer
+import app.virgil.core.modelpack.Reason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -29,16 +37,44 @@ sealed interface ModelState {
 
 /**
  * Arquivos de modelo no armazenamento privado (files/models), com estado persistido em Room.
- * Garante que só um modelo fique instalado e que todo arquivo usado tenha o SHA-256 esperado.
+ * Vários modelos podem ficar instalados; um deles é o ativo (o que traduz). Todo arquivo só passa a "pronto" depois do
+ * SHA-256 conferido (download, importação de arquivo ou importação de pacote exportado).
  */
-class ModelStore(private val context: Context, private val db: VirgilDatabase, private val clock: () -> Long = System::currentTimeMillis) {
+class ModelStore(
+    private val context: Context,
+    private val db: VirgilDatabase,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Modelos que este store conhece; o app usa o catálogo oficial, os testes passam modelos pequenos. */
+    private val catalog: List<ModelSpec> = ModelCatalog.all,
+    /** Espaço livre em bytes; os testes injetam um valor fixo (o StatFs do Robolectric não representa o disco). */
+    private val freeSpace: (File) -> Long = { StatFs(it.absolutePath).availableBytes },
+) {
+    private val packs = PackCatalog { id -> catalog.firstOrNull { it.id == id }?.let(ModelCatalog::manifest) }
+
     val dir = File(context.filesDir, "models").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Modelo pronto para uso (verificado), ou null. */
-    val installed: StateFlow<ModelSpec?> = db.models().observeAll()
-        .map { rows -> rows.firstOrNull { it.status == STATUS_READY }?.let { ModelCatalog.byId(it.modelId) }?.takeIf { fileFor(it).isFile } }
+    private val activeFile = File(dir, "ativo.txt")
+    private val activeId = MutableStateFlow(runCatching { activeFile.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() })
+
+    /** Modelos prontos (verificados, com o arquivo no tamanho certo), do mais recente ao mais antigo. */
+    val readyModels: StateFlow<List<ModelSpec>> = db.models().observeAll()
+        .map { rows ->
+            rows.filter { it.status == STATUS_READY }.sortedByDescending { it.installedAt ?: 0 }
+                .mapNotNull { r -> catalog.firstOrNull { it.id == r.modelId } }.filter { isFileValid(it) }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Modelo que traduz: o escolhido pelo usuário, ou o mais recente se a escolha sumiu; null sem modelo instalado. */
+    val installed: StateFlow<ModelSpec?> = combine(readyModels, activeId) { ready, id -> ready.firstOrNull { it.id == id } ?: ready.firstOrNull() }
         .stateIn(scope, SharingStarted.Eagerly, null)
+
+    fun setActive(spec: ModelSpec) {
+        activeFile.writeText(spec.id)
+        activeId.value = spec.id
+    }
+
+    private fun isFileValid(spec: ModelSpec) = fileFor(spec).let { it.isFile && it.length() == spec.sizeBytes }
 
     val rows = db.models().observeAll()
 
@@ -50,7 +86,7 @@ class ModelStore(private val context: Context, private val db: VirgilDatabase, p
         return ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
     }
 
-    fun freeBytes(): Long = StatFs(dir.absolutePath).availableBytes
+    fun freeBytes(): Long = freeSpace(dir)
 
     suspend fun setState(spec: ModelSpec, status: String, downloaded: Long) = withContext(Dispatchers.IO) {
         val prev = db.models().get(spec.id)
@@ -62,16 +98,30 @@ class ModelStore(private val context: Context, private val db: VirgilDatabase, p
         )
     }
 
-    /** Marca como pronto e remove qualquer outro modelo (um único modelo instalado). */
+    /** Marca como pronto. Os outros modelos continuam instalados; o recém-instalado passa a ser o ativo. */
     suspend fun markReady(spec: ModelSpec) = withContext(Dispatchers.IO) {
-        ModelCatalog.all.filter { it.id != spec.id }.forEach { remove(it) }
         setState(spec, STATUS_READY, spec.sizeBytes)
+        setActive(spec)
     }
 
     suspend fun remove(spec: ModelSpec) = withContext(Dispatchers.IO) {
         fileFor(spec).delete()
         partFileFor(spec).delete()
         db.models().delete(spec.id)
+        if (activeId.value == spec.id) { activeFile.delete(); activeId.value = null }
+    }
+
+    /** Grava o modelo numa pasta escolhida (manifest.json + .gguf), verificando o SHA-256 enquanto copia. */
+    suspend fun exportTo(spec: ModelSpec, sink: PackSink, onBytes: (Long, Long) -> Unit = { _, _ -> }): ImportResult = withContext(Dispatchers.IO) {
+        if (!isFileValid(spec)) return@withContext ImportResult.Rejected(Reason.MissingFile, "O modelo não está instalado neste aparelho.")
+        PackTransfer.export(ModelCatalog.manifest(spec), { fileFor(spec) }, sink, onBytes)
+    }
+
+    /** Importa um modelo de uma pasta exportada: confere manifesto, versão, espaço e SHA-256 antes de instalar. */
+    suspend fun importPack(source: PackSource, onBytes: (Long, Long) -> Unit = { _, _ -> }): ImportResult = withContext(Dispatchers.IO) {
+        val r = PackTransfer.import(source, packs, dir, freeBytes(), onBytes)
+        if (r is ImportResult.Imported) catalog.firstOrNull { it.id == r.manifest.id }?.let { markReady(it) }
+        r
     }
 
     /**
@@ -83,7 +133,7 @@ class ModelStore(private val context: Context, private val db: VirgilDatabase, p
         try {
             val sha = context.contentResolver.openInputStream(uri)?.use { copyHashing(it, tmp, onProgress) }
                 ?: return@withContext Result.failure(IllegalArgumentException("Não foi possível abrir o arquivo."))
-            val spec = ModelCatalog.bySha(sha) ?: run {
+            val spec = catalog.firstOrNull { it.sha256.equals(sha, ignoreCase = true) } ?: run {
                 tmp.delete()
                 return@withContext Result.failure(IllegalArgumentException("Este arquivo não corresponde a nenhum modelo suportado (verificação SHA-256)."))
             }

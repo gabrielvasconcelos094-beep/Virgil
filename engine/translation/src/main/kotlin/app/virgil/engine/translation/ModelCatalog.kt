@@ -1,5 +1,10 @@
 package app.virgil.engine.translation
 
+import app.virgil.core.modelpack.PackCatalog
+import app.virgil.core.modelpack.PackFile
+import app.virgil.core.modelpack.PackKind
+import app.virgil.core.modelpack.PackManifest
+
 /** Família de prompt: cada modelo tem template de chat e instruções próprios (ADR-0001). */
 enum class PromptFamily { TranslateGemma, HyMT }
 
@@ -23,7 +28,7 @@ data class ModelSpec(
 
 /**
  * Modelos suportados. Cada entrada fixa a revisão exata no Hugging Face e o SHA-256 do arquivo,
- * verificados no benchmark de novembro/2026 (docs/benchmark). Um único modelo fica instalado.
+ * verificados no benchmark de novembro/2026 (docs/benchmark). Vários podem ficar instalados; um é o ativo.
  */
 object ModelCatalog {
     private const val GB = 1024L * 1024 * 1024
@@ -61,6 +66,16 @@ object ModelCatalog {
     )
 
     val all = listOf(TranslateGemma4B, HyMT2)
+
+    /** Os mesmos modelos como pacotes (manifesto de exportação/importação). A versão é a revisão fixada no Hugging Face. */
+    fun manifest(spec: ModelSpec): PackManifest = PackManifest(
+        id = spec.id, kind = PackKind.TranslationModel, version = spec.url.substringAfter("/resolve/").substringBefore('/').take(12),
+        title = spec.displayName, languages = listOf("en-GB", "fr", "de", "it", "es-ES", "pt-BR"), engine = "llama.cpp",
+        license = spec.licenseName, licenseNotice = spec.licenseNoticePt,
+        files = listOf(PackFile(spec.fileName, spec.sizeBytes, spec.sha256, spec.url)),
+    )
+
+    val packs: PackCatalog = PackCatalog { id -> byId(id)?.let(::manifest) }
 
     fun byId(id: String?) = all.firstOrNull { it.id == id }
     fun bySha(sha: String) = all.firstOrNull { it.sha256.equals(sha, ignoreCase = true) }

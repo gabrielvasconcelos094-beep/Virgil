@@ -8,6 +8,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
+    api(project(":core:modelpack"))
     implementation(project(":core:database"))
     implementation(project(":engine:llama"))
     implementation(libs.kotlinx.coroutines.android)
