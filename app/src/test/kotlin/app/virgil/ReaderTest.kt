@@ -482,6 +482,62 @@ class ReaderTest {
         app.virgil.feature.reader.StudyHandoff.position.value = null
     }
 
+    /** Os quatro estilos de tradução da palavra tocada, no leitor de rolagem (claro e escuro). */
+    @Test fun estilosDeTraducaoNoTexto() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = PreferencesRepository(PreferencesStore(ctx))
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs,
+                        translator = EchoTranslator(), imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                    )
+                }
+            }
+        }
+        val sentence = "Mr. Bennet replied that he had not."
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(sentence).fetchSemanticsNodes().isNotEmpty() }
+        fun tapReplied() = compose.onAllNodesWithText(sentence)[0].performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.42f, height * 0.3f)) }
+
+        for (style in app.virgil.core.model.TranslationStyle.entries) {
+            runBlocking { prefs.update { setTranslationStyle(style) } }
+            compose.waitForIdle()
+            tapReplied()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().size >= 2 }
+            compose.waitForIdle()
+            val tag = style.name.lowercase()
+            if (style == app.virgil.core.model.TranslationStyle.Replace) {
+                // a palavra foi trocada no texto; tocar numa palavra depois dela seleciona a palavra certa
+                val shown = "Mr. Bennet respondeu that he had not."
+                compose.waitUntil(5_000) { compose.onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty() }
+                val node = compose.onAllNodesWithText(shown)[0]
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+                val box = layout.first().getBoundingBox(shown.indexOf("had") + 1)
+                compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-claro.png")
+                node.performTouchInput { click(androidx.compose.ui.geometry.Offset(box.center.x, box.center.y)) }
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("had", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitForIdle()
+                assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }.map { it.term }).contains("had")
+                compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-depois.png")
+            } else {
+                // os outros estilos não mexem no texto: a frase continua inteira
+                assertThat(compose.onAllNodesWithText(sentence).fetchSemanticsNodes()).isNotEmpty()
+                compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-claro.png")
+                if (style == app.virgil.core.model.TranslationStyle.Popover) {
+                    dark = true; compose.waitForIdle()
+                    compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-escuro.png")
+                    dark = false; compose.waitForIdle()
+                }
+                tapReplied() // segundo toque na mesma palavra fecha o cartão
+            }
+            compose.waitForIdle()
+            runBlocking { prefs.update { setTranslationStyle(app.virgil.core.model.TranslationStyle.Popover) } }
+        }
+    }
+
     /** Modo frase na tela: a tradução da palavra fica entre a frase e a tradução da frase; palavras marcadas são realçadas. */
     @Test fun modoFraseMostraAPalavraEntreAFraseEATraducao() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()

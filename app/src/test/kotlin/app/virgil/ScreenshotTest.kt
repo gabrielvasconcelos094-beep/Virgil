@@ -15,6 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -74,7 +79,7 @@ class ScreenshotTest {
     )
 
     /** Renderiza o conteúdo no tema claro e depois no escuro (um único setContent por teste). */
-    private fun shot(name: String, themes: List<Boolean> = listOf(false, true), scroll: Boolean = false, content: @Composable () -> Unit) {
+    private fun shot(name: String, themes: List<Boolean> = listOf(false, true), scroll: Boolean = false, swipes: Int = 3, content: @Composable () -> Unit) {
         var dark by mutableStateOf(themes.first())
         compose.setContent {
             VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
@@ -84,7 +89,7 @@ class ScreenshotTest {
         themes.forEach { d ->
             dark = d
             compose.waitForIdle()
-            if (scroll && d == themes.first()) { repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }; compose.waitForIdle() }
+            if (scroll && d == themes.first()) { repeat(swipes) { compose.onRoot().performTouchInput { swipeUp() } }; compose.waitForIdle() }
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-${if (d) "escuro" else "claro"}.png")
         }
     }
@@ -105,6 +110,40 @@ class ScreenshotTest {
                 onBack = {}, onTheme = {}, onReading = {}, onAutoSave = {}, onLevel = { _, _ -> }, onOpenLicenses = {},
             )
         }
+    }
+
+    @Test fun configuracoesTraducaoNaLeitura() {
+        var dark by mutableStateOf(false)
+        var style by mutableStateOf(app.virgil.core.model.TranslationStyle.Popover)
+        var autoUnits by mutableStateOf(true)
+        compose.setContent {
+            VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    SettingsScreen(
+                        prefs = AppPreferences(translationStyle = style, autoTranslateUnits = autoUnits),
+                        profiles = Language.Learnable.map { LanguageProfile(it, null) },
+                        onBack = {}, onTheme = {}, onReading = {}, onAutoSave = {}, onLevel = { _, _ -> }, onOpenLicenses = {},
+                        onTranslationStyle = { style = it }, onAutoTranslateUnits = { autoUnits = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Tradução ao tocar numa palavra").performScrollTo()
+        compose.onNodeWithText("Sublinhado").performScrollTo()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/configuracoes-traducao-claro.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/configuracoes-traducao-escuro.png")
+        // escolher um estilo grava a preferência pelo callback; o cartão escolhido fica marcado
+        compose.onNodeWithContentDescription("Estilo Sublinhado").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(app.virgil.core.model.TranslationStyle.Underline, style)
+        compose.onNodeWithContentDescription("Estilo Sublinhado").assertIsSelected()
+        compose.onNodeWithText("Traduzir frases e parágrafos sozinho").performScrollTo()
+        compose.onNodeWithText("Traduzir frases e parágrafos sozinho").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertFalse(autoUnits)
     }
 
     @Test fun configuracoesRecursos() {

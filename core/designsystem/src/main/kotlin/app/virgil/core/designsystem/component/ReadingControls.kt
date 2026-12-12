@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,13 +104,19 @@ fun ThinSlider(
 
 @Composable
 fun SwitchRow(title: String, subtitle: String?, checked: Boolean, horizontalPadding: androidx.compose.ui.unit.Dp = Spacing.screen, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+    // a linha inteira é o alvo do toque (e um único item de acessibilidade), não só a chave
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)
+            .padding(horizontal = horizontalPadding, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
         }
         Spacer(Modifier.width(Spacing.md))
-        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Virgil.colors.primary, checkedThumbColor = Virgil.colors.onPrimary))
+        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = Virgil.colors.primary, checkedThumbColor = Virgil.colors.onPrimary))
     }
 }
 

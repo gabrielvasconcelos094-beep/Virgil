@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -33,6 +36,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.Color
+import app.virgil.core.designsystem.component.TranslationBubble
+import app.virgil.core.designsystem.component.TranslationTag
+import app.virgil.core.designsystem.component.translationWordTint
+import app.virgil.core.model.TranslationStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -83,6 +92,8 @@ fun ChapterContent(
     onNextChapter: () -> Unit,
     modifier: Modifier = Modifier,
     marks: Map<String, app.virgil.core.model.MarkKind> = emptyMap(),
+    /** Tradução curta da palavra tocada, no estilo escolhido (balão, destaque, sublinhado ou substituição). */
+    note: WordNote? = null,
 ) {
     val colors = Virgil.colors
     val marked = remember(marks, language, colors) {
@@ -128,6 +139,7 @@ fun ChapterContent(
             BlockView(
                 block = block, index = index, base = base, prefs = prefs, selection = sel, gestures = gestures,
                 imagePath = imagePath, paragraphGap = paragraphGap, marked = marked,
+                note = note?.takeIf { it.blockIndex == index },
             )
         }
         item(key = "footer") {
@@ -147,6 +159,7 @@ private fun BlockView(
     imagePath: (String) -> String,
     paragraphGap: androidx.compose.ui.unit.Dp,
     marked: MarkedWords?,
+    note: WordNote?,
 ) {
     val colors = Virgil.colors
     val margin = prefs.horizontalMarginDp.dp
@@ -169,7 +182,17 @@ private fun BlockView(
         }
         else -> {
             val style = styleFor(block, base)
-            val annotated = remember(block, selection, colors, marked) { annotate(block, selection, colors.selection, colors.secondaryInk, marked) }
+            val tint = translationWordTint()
+            val plain = remember(block, selection, colors, marked, note) {
+                annotate(block, selection, if (note != null) Color.Transparent else colors.selection, colors.secondaryInk, marked)
+            }
+            // Substituir troca a palavra pela tradução (com mapa de offsets); os outros estilos só colorem a palavra.
+            val replaced = remember(plain, note, colors) {
+                if (note?.style == TranslationStyle.Replace) plain.replacingWord(note, colors.primary, tint) else null
+            }
+            val annotated = replaced?.first ?: remember(plain, note, colors) { note?.let { plain.withWordStyle(it, colors.primary, tint) } ?: plain }
+            val map = replaced?.second
+            val overlay = note?.takeIf { it.style != TranslationStyle.Replace }
             val textModifier = Modifier
             val bottomGap = when (block.type) {
                 BlockType.Heading -> 18.dp
@@ -180,15 +203,15 @@ private fun BlockView(
                 BlockType.Quote -> Row(Modifier.padding(start = margin + (8 * (block.level - 1)).dp, end = margin, bottom = bottomGap)) {
                     Box(Modifier.width(2.dp).fillMaxHeight().background(colors.divider))
                     Spacer(Modifier.width(14.dp))
-                    SelectableText(annotated, style, index, gestures, textModifier.weight(1f))
+                    SelectableText(annotated, style, index, gestures, map, overlay, textModifier.weight(1f))
                 }
                 BlockType.ListItem -> Row(Modifier.padding(start = margin + (12 * (block.level - 1)).dp, end = margin, bottom = bottomGap)) {
                     Text("•", style = style.copy(color = colors.secondary, textIndent = TextIndent.None), modifier = Modifier.width(18.dp))
-                    SelectableText(annotated, style, index, gestures, textModifier.weight(1f))
+                    SelectableText(annotated, style, index, gestures, map, overlay, textModifier.weight(1f))
                 }
-                BlockType.Verse -> SelectableText(annotated, style, index, gestures, textModifier.padding(start = margin + 18.dp, end = margin, bottom = bottomGap))
-                BlockType.Heading -> SelectableText(annotated, style, index, gestures, textModifier.padding(start = margin, end = margin, top = if (index == 0) 8.dp else 20.dp, bottom = bottomGap))
-                else -> SelectableText(annotated, style, index, gestures, textModifier.padding(start = margin, end = margin, bottom = bottomGap))
+                BlockType.Verse -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin + 18.dp, end = margin, bottom = bottomGap))
+                BlockType.Heading -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin, end = margin, top = if (index == 0) 8.dp else 20.dp, bottom = bottomGap))
+                else -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin, end = margin, bottom = bottomGap))
             }
         }
     }
@@ -202,25 +225,27 @@ private class LayoutHolder { var layout: TextLayoutResult? = null }
  *  - pressão longa + arraste: expressão (várias palavras no mesmo parágrafo).
  */
 @Composable
-private fun SelectableText(text: AnnotatedString, style: TextStyle, index: Int, gestures: TextGestures, modifier: Modifier) {
+private fun SelectableText(text: AnnotatedString, style: TextStyle, index: Int, gestures: TextGestures, map: DisplayMap?, note: WordNote?, modifier: Modifier) {
     val holder = remember { LayoutHolder() }
+    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Box(modifier.fillMaxWidth()) {
     Text(
         text,
         style = style,
-        onTextLayout = { holder.layout = it },
-        modifier = modifier
+        onTextLayout = { holder.layout = it; layoutResult = it },
+        modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(index, gestures) {
+            .pointerInput(index, gestures, map) {
                 detectTapGestures(onTap = { pos ->
-                    val offset = holder.layout?.let { offsetAt(it, pos) }
+                    val offset = holder.layout?.let { offsetAt(it, pos) }?.let { d -> map?.toSource(d) ?: d }
                     if (offset == null || !gestures.onTap(index, offset)) gestures.onBackground()
                 })
             }
-            .pointerInput(index, gestures) {
+            .pointerInput(index, gestures, map) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { pos -> holder.layout?.let { l -> offsetAt(l, pos)?.let { gestures.onLongPress(index, it) } } },
+                    onDragStart = { pos -> holder.layout?.let { l -> offsetAt(l, pos)?.let { gestures.onLongPress(index, map?.toSource(it) ?: it) } } },
                     onDrag = { change, _ ->
-                        holder.layout?.let { l -> gestures.onDrag(index, l.getOffsetForPosition(change.position)) }
+                        holder.layout?.let { l -> gestures.onDrag(index, l.getOffsetForPosition(change.position).let { d -> map?.toSource(d) ?: d }) }
                         change.consume()
                     },
                     onDragEnd = { gestures.onDragEnd() },
@@ -228,6 +253,39 @@ private fun SelectableText(text: AnnotatedString, style: TextStyle, index: Int, 
                 )
             },
     )
+    val l = layoutResult
+    if (note != null && l != null) WordNoteOverlay(l, note, style.fontSize)
+    }
+}
+
+/**
+ * Balão (acima) ou etiqueta (abaixo) da tradução, desenhados a partir da caixa da palavra no layout:
+ * não ocupam espaço, então o texto não muda de lugar quando a nota aparece.
+ */
+@Composable
+private fun WordNoteOverlay(layout: TextLayoutResult, note: WordNote, fontSize: androidx.compose.ui.unit.TextUnit) {
+    val len = layout.layoutInput.text.length
+    if (len == 0 || note.start >= len) return
+    val first = note.start.coerceIn(0, len - 1)
+    val last = (note.end - 1).coerceIn(first, len - 1)
+    val line = layout.getLineForOffset(first)
+    val a = layout.getBoundingBox(first)
+    val right = if (layout.getLineForOffset(last) == line) layout.getBoundingBox(last).right else layout.getLineRight(line)
+    val center = (a.left + right) / 2f
+    val width = layout.size.width
+    val tag = (fontSize.value * 0.62f).coerceAtLeast(10f).sp
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 3.dp.roundToPx() }
+    val above = note.style == TranslationStyle.Popover
+    val place = Modifier.layout { measurable, constraints ->
+        val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (width * 0.9f).toInt().coerceAtLeast(1)))
+        layout(0, 0) {
+            val x = (center - p.width / 2f).toInt().coerceIn(0, (width - p.width).coerceAtLeast(0))
+            val y = if (above) (a.top - p.height - gap).toInt() else (layout.getLineBottom(line) - p.height * 0.12f).toInt()
+            p.place(x, y)
+        }
+    }
+    if (above) TranslationBubble(note.text, (fontSize.value * 0.7f).coerceAtLeast(12f).sp, place)
+    else TranslationTag(note.text, tag, place)
 }
 
 /** Offset do caractere sob o ponto, ou null se o ponto estiver fora da área ocupada pelo texto da linha. */

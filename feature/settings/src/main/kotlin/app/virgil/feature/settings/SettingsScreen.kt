@@ -57,6 +57,7 @@ import app.virgil.core.designsystem.component.SectionLabel
 import app.virgil.core.designsystem.component.SettingsGroup
 import app.virgil.core.designsystem.component.SwitchRow
 import app.virgil.core.designsystem.component.VirgilDivider
+import app.virgil.core.designsystem.component.TranslationStyleTile
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.designsystem.theme.VirgilFonts
@@ -67,6 +68,7 @@ import app.virgil.core.model.Language
 import app.virgil.core.model.ReadingFont
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.core.model.TextAlign
+import app.virgil.core.model.TranslationStyle
 import app.virgil.core.model.ThemeMode
 import app.virgil.core.model.WidgetRefresh
 import app.virgil.core.model.WidgetTheme
@@ -86,6 +88,8 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         onTheme = { scope.launch { prefsRepo.update { setTheme(it) } } },
         onReading = { scope.launch { prefsRepo.update { setReading(it) } } },
         onAutoSave = { scope.launch { prefsRepo.update { setAutoSave(it) } } },
+        onTranslationStyle = { scope.launch { prefsRepo.update { setTranslationStyle(it) } } },
+        onAutoTranslateUnits = { scope.launch { prefsRepo.update { setAutoTranslateUnits(it) } } },
         onLevel = { l, c -> scope.launch { profileRepo.setLevel(l, c) } },
         onOpenLicenses = onOpenLicenses,
         onOpenTranslation = onOpenTranslation,
@@ -107,6 +111,8 @@ fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     onReading: (ReadingPreferences) -> Unit,
     onAutoSave: (Boolean) -> Unit,
+    onTranslationStyle: (TranslationStyle) -> Unit = {},
+    onAutoTranslateUnits: (Boolean) -> Unit = {},
     onLevel: (Language, CefrLevel?) -> Unit,
     onOpenLicenses: () -> Unit,
     onOpenTranslation: () -> Unit = {},
@@ -136,6 +142,22 @@ fun SettingsScreen(
         ReadingPreview(prefs.reading)
         Spacer(Modifier.height(Spacing.md))
         ReadingControls(prefs.reading, onReading)
+
+        Divider()
+        SectionLabel("Tradução ao tocar numa palavra")
+        Text(
+            "Como a tradução da palavra aparece no texto, junto do cartão de consulta. Vale para a rolagem e para as páginas.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.screen),
+        )
+        Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            TranslationStyle.entries.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    pair.forEach { st -> TranslationStyleTile(st, prefs.translationStyle == st, { onTranslationStyle(st) }, Modifier.weight(1f)) }
+                }
+            }
+        }
+        SwitchRow("Traduzir frases e parágrafos sozinho", "Nos modos frase e parágrafo. Desligado, o modelo só traduz quando você toca em Traduzir.", prefs.autoTranslateUnits) { onAutoTranslateUnits(it) }
 
         Divider()
         SectionLabel("Seus níveis")

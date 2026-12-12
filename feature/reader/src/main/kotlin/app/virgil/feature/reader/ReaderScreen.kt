@@ -144,6 +144,7 @@ fun ReaderRoute(
         onOpenTranslationSettings = onOpenTranslationSettings,
         onBookDetails = onBookDetails,
         theme = p.theme,
+        translationStyle = p.translationStyle,
         onMode = onSwitchMode?.let { switch -> { mode: ReadingMode ->
             val (c, o) = vm.currentPosition() ?: (state.chapterIndex to 0)
             vm.hideControls(); switch(mode, c, o)
@@ -167,6 +168,7 @@ private fun ReaderScreen(
     onOpenTranslationSettings: () -> Unit,
     onBookDetails: () -> Unit,
     theme: app.virgil.core.model.ThemeMode,
+    translationStyle: app.virgil.core.model.TranslationStyle = app.virgil.core.model.TranslationStyle.Popover,
     onMode: ((ReadingMode) -> Unit)? = null,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
@@ -235,6 +237,7 @@ private fun ReaderScreen(
                     gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression) },
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                     onNextChapter = vm::nextChapter, marks = marks,
+                    note = remember(state.lookup, translationStyle) { wordNote(state.lookup, translationStyle) },
                 )
             }
         }
