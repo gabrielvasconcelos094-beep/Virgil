@@ -51,9 +51,12 @@ class AppSmokeTest {
         compose.onNodeWithText("Biblioteca").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Configurações").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Configurações").performClick()
-        waitText("Modelo de tradução")
-        compose.onNodeWithText("Modelo de tradução").performScrollTo().performClick()
+        waitText("Modelos e armazenamento")
+        compose.onNodeWithText("Áudios gerados").performScrollTo()
+        compose.onNodeWithText("Modelos e armazenamento").performScrollTo().performClick()
+        waitText("Disponíveis para baixar")
         waitText("TranslateGemma 4B")
-        waitText("Instalar a partir de arquivo")
+        waitText("Hy-MT2 1.8B (compacto)")
+        waitText("Instalar a partir de um arquivo .gguf")
     }
 }

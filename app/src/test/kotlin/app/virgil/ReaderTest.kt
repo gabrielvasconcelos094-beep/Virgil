@@ -222,9 +222,17 @@ class ReaderTest {
         val store = BookStore(db, files)
         val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
         val speech = FakeSpeech(mutableListOf())
-        val vm = app.virgil.feature.reader.ReaderViewModel(
-            bookId, store, VocabularyRepository(db), PreferencesRepository(PreferencesStore(ctx)), EchoTranslator(), speech, null, null,
-        )
+        // O view model é limpo no fim: vivo, ele continuaria ouvindo o StudyHandoff (objeto global) e atrapalharia os outros testes.
+        val owner = androidx.lifecycle.ViewModelStore()
+        val vm = androidx.lifecycle.ViewModelProvider(owner, object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T =
+                app.virgil.feature.reader.ReaderViewModel(bookId, store, VocabularyRepository(db), PreferencesRepository(PreferencesStore(ctx)), EchoTranslator(), speech, null, null) as T
+        })[app.virgil.feature.reader.ReaderViewModel::class.java]
+        try { leituraEmVozAlta(vm, speech, doc) } finally { owner.clear() }
+    }
+
+    private fun leituraEmVozAlta(vm: app.virgil.feature.reader.ReaderViewModel, speech: FakeSpeech, doc: app.virgil.engine.books.model.ChapterDoc) {
         awaitMain { vm.state.value.doc != null }
         // lendo desde o começo do capítulo
         vm.readAloud()
