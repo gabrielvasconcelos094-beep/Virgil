@@ -93,6 +93,8 @@ class ReaderTest {
 
     @Before fun setUp() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
+        // O DataStore é único no processo: sem isto, a fonte da palavra escolhida por um teste vazaria para os seguintes.
+        PreferencesStore(ctx).setWordSource(app.virgil.core.model.WordTranslationSource.Ai)
         db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
         files = BookFiles(tmp.newFolder("books"))
         val epub = tmp.newFile("pp.epub")
@@ -273,7 +275,8 @@ class ReaderTest {
 
     /**
      * Dicionário importado no leitor:
-     *  - "replied" só tem dedução aproximada → o modelo roda e o rótulo "forma base provável" aparece;
+     *  - fonte da palavra = Dicionário (a padrão é a IA);
+     *  - "replied" só tem dedução aproximada → o rótulo "forma base provável" aparece e o modelo NÃO roda;
      *  - "Bennet" tem verbete exato → o modelo NÃO roda; a ficha guarda as traduções marcadas do dicionário;
      *    "Traduzir no contexto (IA)" roda o modelo e SUBSTITUI a tradução na mesma ficha (sem duplicar).
      */
@@ -287,6 +290,7 @@ class ReaderTest {
             }
         }
         val lib = miniLibrary()
+        runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -305,8 +309,7 @@ class ReaderTest {
         }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("reply v. responder; n. resposta").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("forma base provável (deduzida, não consta no dicionário)").assertIsDisplayed()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu-ia").fetchSemanticsNodes().isNotEmpty() }
-        assertThat(log).containsExactly("traducao:replied")          // aproximado → o modelo é necessário
+        assertThat(log).isEmpty()                                     // fonte "Dicionário": o verbete deduzido responde, o modelo não roda
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-aproximado.png")
 
         log.clear()
@@ -337,6 +340,7 @@ class ReaderTest {
         val block = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
         val tr = EchoTranslator()
         val lib = miniLibrary()
+        runBlocking { PreferencesStore(ctx).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
         val vm = app.virgil.feature.reader.StudyViewModel(
             bookId, app.virgil.feature.reader.StudyMode.Sentence, 0, block.start, store, VocabularyRepository(db),
             PreferencesRepository(PreferencesStore(ctx)), tr, null, null, lib,
@@ -345,7 +349,8 @@ class ReaderTest {
         awaitMain { vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
         val before = tr.requests.map { it.text }.toList()
         vm.tapWord(4)                                                   // "Bennet"
-        awaitMain { vm.state.value.lookup?.translation == app.virgil.feature.reader.TranslationUi.Skipped }
+        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
+        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
         assertThat(vm.state.value.lookup!!.dictionary.single().headword).isEqualTo("Bennet")
         assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
         assertThat(tr.requests.map { it.text }).containsAtLeastElementsIn(before)
@@ -353,10 +358,70 @@ class ReaderTest {
         awaitMain { vm.state.value.lookup == null && vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
         // IA sob demanda
         vm.tapWord(4)
-        awaitMain { vm.state.value.lookup?.translation == app.virgil.feature.reader.TranslationUi.Skipped }
+        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
         vm.translateInContext()
         awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready }
         assertThat(tr.requests.count { it.kind == app.virgil.core.model.SelectionKind.Word }).isEqualTo(1)
+        lib.close()
+    }
+
+    private fun studyVm(tr: Translator, lib: app.virgil.engine.dictionary.DictionaryLibrary?, source: app.virgil.core.model.WordTranslationSource?): app.virgil.feature.reader.StudyViewModel {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        val block = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
+        if (source != null) runBlocking { PreferencesStore(ctx).setWordSource(source) }
+        val vm = app.virgil.feature.reader.StudyViewModel(
+            bookId, app.virgil.feature.reader.StudyMode.Sentence, 0, block.start, store, VocabularyRepository(db),
+            PreferencesRepository(PreferencesStore(ctx)), tr, null, null, lib,
+        )
+        awaitMain { vm.state.value.unit?.text == "Mr. Bennet replied that he had not." }
+        awaitMain { vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
+        return vm
+    }
+
+    /** Padrão (IA): mesmo com verbete exato no dicionário, a palavra é traduzida pelo modelo, com a frase como contexto. */
+    @Test fun fonteDaPalavraPadraoEIaMesmoComVerbete() {
+        val tr = EchoTranslator()
+        val lib = miniLibrary()
+        val vm = studyVm(tr, lib, null)
+        vm.tapWord(4)                                                   // "Bennet": há verbete exato
+        awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready && vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
+        assertThat(vm.state.value.lookup!!.dictionary.single().headword).isEqualTo("Bennet")   // o cartão ainda mostra o verbete
+        val word = tr.requests.single { it.kind == app.virgil.core.model.SelectionKind.Word }
+        assertThat(word.text).isEqualTo("Bennet")
+        assertThat(word.context).isEqualTo("Mr. Bennet replied that he had not.")              // tradução no contexto da frase
+        lib.close()
+    }
+
+    /** "Desligada": nada é traduzido sozinho (nem com verbete, nem sem), e o botão manual continua funcionando. */
+    @Test fun fonteDaPalavraDesligadaNaoChamaIa() {
+        val tr = EchoTranslator()
+        val lib = miniLibrary()
+        val vm = studyVm(tr, lib, app.virgil.core.model.WordTranslationSource.Off)
+        vm.tapWord(4)
+        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
+        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
+        vm.closeLookup()
+        vm.tapWord(0)                                                   // "Mr": sem verbete
+        Thread.sleep(300); org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
+        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
+        vm.translateInContext()
+        awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready }
+        assertThat(tr.requests.count { it.kind == app.virgil.core.model.SelectionKind.Word }).isEqualTo(1)
+        lib.close()
+    }
+
+    /** "Dicionário": sem verbete, nada é traduzido sozinho. */
+    @Test fun fonteDaPalavraDicionarioSemVerbeteNaoChamaIa() {
+        val tr = EchoTranslator()
+        val lib = miniLibrary()
+        val vm = studyVm(tr, lib, app.virgil.core.model.WordTranslationSource.Dictionary)
+        vm.tapWord(0)                                                   // "Mr": sem verbete exato
+        Thread.sleep(300); org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
+        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
         lib.close()
     }
 
@@ -387,6 +452,7 @@ class ReaderTest {
         runBlocking { lib.import("img.mobi") { java.io.ByteArrayInputStream(bytes) } }
         assertThat(lib.dictionaries.value.single().imageCount).isEqualTo(2)
         runBlocking { PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())).update { setTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) } }
+        runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
         compose.setContent {
             VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

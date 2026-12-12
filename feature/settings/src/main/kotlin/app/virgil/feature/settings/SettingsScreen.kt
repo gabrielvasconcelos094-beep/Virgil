@@ -69,6 +69,7 @@ import app.virgil.core.model.ReadingFont
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.core.model.TextAlign
 import app.virgil.core.model.TranslationStyle
+import app.virgil.core.model.WordTranslationSource
 import app.virgil.core.model.ThemeMode
 import app.virgil.core.model.WidgetRefresh
 import app.virgil.core.model.WidgetTheme
@@ -89,6 +90,7 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         onReading = { scope.launch { prefsRepo.update { setReading(it) } } },
         onAutoSave = { scope.launch { prefsRepo.update { setAutoSave(it) } } },
         onTranslationStyle = { scope.launch { prefsRepo.update { setTranslationStyle(it) } } },
+        onWordSource = { scope.launch { prefsRepo.update { setWordSource(it) } } },
         onAutoTranslateUnits = { scope.launch { prefsRepo.update { setAutoTranslateUnits(it) } } },
         onLevel = { l, c -> scope.launch { profileRepo.setLevel(l, c) } },
         onOpenLicenses = onOpenLicenses,
@@ -112,6 +114,7 @@ fun SettingsScreen(
     onReading: (ReadingPreferences) -> Unit,
     onAutoSave: (Boolean) -> Unit,
     onTranslationStyle: (TranslationStyle) -> Unit = {},
+    onWordSource: (WordTranslationSource) -> Unit = {},
     onAutoTranslateUnits: (Boolean) -> Unit = {},
     onLevel: (Language, CefrLevel?) -> Unit,
     onOpenLicenses: () -> Unit,
@@ -145,6 +148,20 @@ fun SettingsScreen(
 
         Divider()
         SectionLabel("Tradução ao tocar numa palavra")
+        Text(
+            "De onde vem a tradução curta da palavra. Os verbetes dos dicionários aparecem no cartão em qualquer opção.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.screen),
+        )
+        ChipRow {
+            WordTranslationSource.entries.forEach { src -> QuietChip(src.labelPt, prefs.wordSource == src) { onWordSource(src) } }
+        }
+        Text(
+            prefs.wordSource.hintPt,
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.screen),
+        )
+        Spacer(Modifier.height(Spacing.md))
         Text(
             "Como a tradução da palavra aparece no texto, junto do cartão de consulta. Vale para a rolagem e as páginas. Nas páginas, \"Substituir\" aparece como balão.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,

@@ -8,6 +8,8 @@ import app.virgil.core.model.AppPreferences
 import app.virgil.core.model.Language
 import app.virgil.core.model.MarkKind
 import app.virgil.core.model.SelectionKind
+import app.virgil.core.model.WordPlan
+import app.virgil.core.model.WordTranslationSource
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.BookStore
 import app.virgil.engine.books.OpenedBook
@@ -338,20 +340,30 @@ class StudyViewModel(
         }
         dictJob?.cancel()
         val language = opened?.language ?: Language.EN_GB
+        val source = prefs.value?.wordSource ?: WordTranslationSource.Ai
+        val available = engineAvailable()
+        if (source != WordTranslationSource.Ai) {
+            _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
+        }
+        val aiAtOnce = source == WordTranslationSource.Ai && available
+        if (aiAtOnce) beginWordTranslation(sel, term, context, s.chapterIndex)
         if (dictionary?.hasDictionaryFor(language) == true) {
-            val dictionaryFirst = prefs.value?.dictionary?.dictionaryFirst != false
             dictJob = viewModelScope.launch {
                 val hits = runCatching { dictionary.lookup(language, term) }.getOrDefault(emptyList())
                 _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: st.lookup) }
-                if (_state.value.lookup?.selection != sel) return@launch
-                if (dictionaryFirst && hits.any { !it.approximate }) {
-                    _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
-                    _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
-                } else beginWordTranslation(sel, term, context, s.chapterIndex)
+                if (_state.value.lookup?.selection != sel || aiAtOnce) return@launch
+                when (source.plan(hits.isNotEmpty(), available)) {
+                    WordPlan.UseDictionary -> {
+                        _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
+                        _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
+                    }
+                    WordPlan.RunAi -> beginWordTranslation(sel, term, context, s.chapterIndex)
+                    WordPlan.Nothing -> Unit
+                }
             }
-            return
+        } else if (!aiAtOnce && source.plan(false, available) == WordPlan.RunAi) {
+            beginWordTranslation(sel, term, context, s.chapterIndex)
         }
-        beginWordTranslation(sel, term, context, s.chapterIndex)
     }
 
     fun translateInContext() {

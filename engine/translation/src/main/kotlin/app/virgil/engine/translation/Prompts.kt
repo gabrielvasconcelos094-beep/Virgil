@@ -18,14 +18,21 @@ internal object Prompts {
         Language.PT_BR -> "Portuguese" to "pt-BR"
     }
 
+    /** Muda quando o texto do prompt de palavra muda, para não servir do cache notas geradas pelo prompt antigo. */
+    fun termVersion(family: PromptFamily) = if (family == PromptFamily.TranslateGemma) "term2" else "term"
+
     fun term(family: PromptFamily, source: Language, sentence: String, term: String): String {
         val (name, code) = lang(source)
         return when (family) {
+            // A nota é a forma que a palavra tem nesta frase ("allé" → "fui"), não o lema. No conjunto de 12 casos de
+            // tools/mt-benchmark/bench_inflected.py o TranslateGemma foi de 7 para 9 acertos com este texto; o Hy-MT2
+            // não melhorou (4 → 3, dentro do ruído), por isso ele mantém o prompt anterior.
             PromptFamily.TranslateGemma -> gemma(
                 "You are a professional $name ($code) to Portuguese (pt-BR) translator.\nSentence: $sentence\n" +
-                    "In the sentence above, the $name word or expression \"$term\" is used in a specific sense. " +
-                    "Give the Brazilian Portuguese translation of \"$term\" as used in this sentence. " +
-                    "Output only the translation (one to three words), nothing else.",
+                    "In the sentence above, find the $name word or expression \"$term\". " +
+                    "Give the Brazilian Portuguese word or words that render it in the Portuguese translation of this sentence, " +
+                    "keeping the tense, person, number and gender it has here (the inflected form, not the dictionary form or infinitive). " +
+                    "Output only those Portuguese words (one to four), nothing else.",
             )
             PromptFamily.HyMT -> hymt(
                 "Sentence: $sentence\nIn the sentence above, the $name word or expression \"$term\" is used in a specific sense. " +

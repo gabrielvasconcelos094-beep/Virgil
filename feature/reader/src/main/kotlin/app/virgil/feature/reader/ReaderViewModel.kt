@@ -11,6 +11,8 @@ import app.virgil.core.model.MarkKind
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.model.ThemeMode
+import app.virgil.core.model.WordPlan
+import app.virgil.core.model.WordTranslationSource
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.BookStore
 import app.virgil.engine.books.OpenedBook
@@ -397,20 +399,32 @@ class ReaderViewModel(
         }
         dictJob?.cancel()
         val language = opened?.language ?: Language.EN_GB
-        if (translate && sel.kind == SelectionKind.Word && dictionary?.hasDictionaryFor(language) == true) {
-            val dictionaryFirst = prefs.value?.dictionary?.dictionaryFirst != false
-            dictJob = viewModelScope.launch {
-                val hits = runCatching { dictionary.lookup(language, text) }.getOrDefault(emptyList())
-                _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: s.lookup) }
-                if (_state.value.lookup?.selection != sel) return@launch
-                if (dictionaryFirst && hits.any { !it.approximate }) {
-                    _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
-                    _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
-                } else beginTranslation(sel, text, context, translate)
-            }
-            return
+        val source = prefs.value?.wordSource ?: WordTranslationSource.Ai
+        val isWord = translate && sel.kind == SelectionKind.Word
+        val hasDictionary = isWord && dictionary?.hasDictionaryFor(language) == true
+        // A fonte da nota só vale para palavras soltas; expressões, frases e parágrafos seguem para a IA como antes.
+        if (isWord && source != WordTranslationSource.Ai) {
+            _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
         }
-        beginTranslation(sel, text, context, translate)
+        val aiAtOnce = !isWord || (source == WordTranslationSource.Ai && available)
+        if (aiAtOnce) beginTranslation(sel, text, context, translate)
+        if (hasDictionary) {
+            dictJob = viewModelScope.launch {
+                val hits = runCatching { dictionary!!.lookup(language, text) }.getOrDefault(emptyList())
+                _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: s.lookup) }
+                if (_state.value.lookup?.selection != sel || aiAtOnce) return@launch
+                when (source.plan(hits.isNotEmpty(), available)) {
+                    WordPlan.UseDictionary -> {
+                        _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
+                        _state.value.lookup?.takeIf { it.selection == sel }?.let { savedTranslation(it) }?.let { marker.fill(sel, it) }
+                    }
+                    WordPlan.RunAi -> beginTranslation(sel, text, context, translate)
+                    WordPlan.Nothing -> Unit
+                }
+            }
+        } else if (!aiAtOnce && source.plan(false, available) == WordPlan.RunAi) {
+            beginTranslation(sel, text, context, translate)
+        }
     }
 
     /** Referência cruzada tocada num verbete: substitui os verbetes do cartão pelo verbete de destino. */

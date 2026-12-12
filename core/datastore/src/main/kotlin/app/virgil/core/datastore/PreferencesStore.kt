@@ -12,7 +12,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.virgil.core.model.AppPreferences
 import app.virgil.core.model.ReadingPreferences
-import app.virgil.core.model.DictionaryPreferences
 import app.virgil.core.model.SpeechPreferences
 import app.virgil.core.model.ThemeMode
 import app.virgil.core.model.WidgetRefresh
@@ -46,7 +45,7 @@ class PreferencesStore(context: Context) {
         val widgetExample = booleanPreferencesKey("widget_example")
         val dailyReviewLimit = intPreferencesKey("daily_review_limit")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
-        val dictFirst = booleanPreferencesKey("dictionary_first")
+        val wordSource = stringPreferencesKey("word_translation_source")
         val speechAuto = booleanPreferencesKey("speech_auto_play")
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
@@ -84,10 +83,10 @@ class PreferencesStore(context: Context) {
                     rate = p[K.speechRate] ?: d.speech.rate,
                     voices = decodeVoices(p[K.speechVoices]),
                 ),
-                dictionary = DictionaryPreferences(dictionaryFirst = p[K.dictFirst] ?: d.dictionary.dictionaryFirst),
                 readingMode = p[K.readingMode].toEnum(d.readingMode),
                 translationStyle = p[K.translationStyle].toEnum(d.translationStyle),
                 autoTranslateUnits = p[K.autoTranslateUnits] ?: d.autoTranslateUnits,
+                wordSource = p[K.wordSource].toEnum(d.wordSource),
             )
         }
 
@@ -102,7 +101,7 @@ class PreferencesStore(context: Context) {
     suspend fun setReadingMode(value: app.virgil.core.model.ReadingMode) = store.edit { it[K.readingMode] = value.name }
     suspend fun setTranslationStyle(value: app.virgil.core.model.TranslationStyle) = store.edit { it[K.translationStyle] = value.name }
     suspend fun setAutoTranslateUnits(value: Boolean) = store.edit { it[K.autoTranslateUnits] = value }
-    suspend fun setDictionaryFirst(value: Boolean) = store.edit { it[K.dictFirst] = value }
+    suspend fun setWordSource(value: app.virgil.core.model.WordTranslationSource) = store.edit { it[K.wordSource] = value.name }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }
 

@@ -1,0 +1,318 @@
+{
+ "hymt2/atual": {
+  "acertos": 4,
+  "total": 12,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "para lá",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "comido",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "queria",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "acorda",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormido",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disserter",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "dar-lhe",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "ido",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "dito",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "Partiu",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "trabalhando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "hymt2/flexionada": {
+  "acertos": 3,
+  "total": 12,
+  "lema": 1,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "va",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "começou, comeu, começou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "querer",
+    "ok": false,
+    "lemma": true
+   },
+   {
+    "word": "steht ... auf",
+    "out": "sai",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormido",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disse",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "dá-lo",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "vindo",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "não disse",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "descolar",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "trabalhando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "tgemma4b/atual": {
+  "acertos": 7,
+  "total": 12,
+  "lema": 1,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "fui",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "comeu",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "teríamos gostado",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "Acorda às seis da manhã.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormir",
+    "ok": false,
+    "lemma": true
+   },
+   {
+    "word": "dijeron",
+    "out": "disse",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "entregar",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "fomos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "dito",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "decolou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "havia trabalhado",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "tgemma4b/flexionada": {
+  "acertos": 9,
+  "total": 12,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "allé",
+    "out": "fui",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "mangé",
+    "out": "comeu",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "voulu",
+    "out": "teríamos querido",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "steht ... auf",
+    "out": "Acorda",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "geschlafen",
+    "out": "dormimos",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "dijeron",
+    "out": "disse",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "dártelo",
+    "out": "dártelo\ndar-te-o",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "andati",
+    "out": "fomos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "detto",
+    "out": "dito",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "took off",
+    "out": "decolou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "had been working",
+    "out": "havia estado trabalhando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "laughing",
+    "out": "rindo",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ }
+}

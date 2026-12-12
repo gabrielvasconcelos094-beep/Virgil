@@ -128,17 +128,12 @@ fun DictionarySettingsRoute(
             }
         }
 
-        Spacer(Modifier.height(Spacing.xl))
-        SectionLabel("Como consultar")
-        prefs?.dictionary?.let { dp ->
-            SettingsGroup {
-                SwitchRow(
-                    "Dicionário antes da IA",
-                    "Para palavras com verbete, mostra só o dicionário (instantâneo, sem carregar o modelo). A tradução por IA no contexto fica a um toque.",
-                    dp.dictionaryFirst, horizontalPadding = Spacing.lg,
-                ) { on -> scope.launch { prefsRepo.update { setDictionaryFirst(on) } } }
-            }
-        }
+        Spacer(Modifier.height(Spacing.md))
+        Text(
+            "A tradução curta da palavra (IA, dicionário ou desligada) se escolhe em Ajustes › Tradução ao tocar numa palavra.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+        )
     }
 
     confirmRemove?.let { d ->

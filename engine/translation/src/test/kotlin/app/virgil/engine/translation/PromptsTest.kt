@@ -15,6 +15,15 @@ class PromptsTest {
         assertThat(a).endsWith("<end_of_turn>\n<start_of_turn>model\n")
     }
 
+    @Test fun `prompt do TranslateGemma pede a forma flexionada e o do Hy-MT2 mantem o anterior`() {
+        val g = Prompts.term(PromptFamily.TranslateGemma, Language.FR, "Hier, je suis allé au marché.", "allé")
+        assertThat(g).contains("inflected form")
+        assertThat(g).contains("not the dictionary form")
+        val h = Prompts.term(PromptFamily.HyMT, Language.FR, "Hier, je suis allé au marché.", "allé")
+        assertThat(h).doesNotContain("inflected")
+        assertThat(Prompts.termVersion(PromptFamily.TranslateGemma)).isNotEqualTo(Prompts.termVersion(PromptFamily.HyMT))
+    }
+
     @Test fun `variantes regionais respeitadas no prompt`() {
         assertThat(Prompts.text(PromptFamily.TranslateGemma, Language.ES, "Hola")).contains("Spanish (es-ES)")
         assertThat(Prompts.text(PromptFamily.HyMT, Language.FR, "Bonjour")).contains("Brazilian Portuguese")

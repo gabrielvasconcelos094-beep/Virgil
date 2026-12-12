@@ -176,7 +176,7 @@ class LocalTranslationEngine(
         val isTerm = r.kind == SelectionKind.Word || r.kind == SelectionKind.Expression
         val context = if (isTerm) Prompts.contextWindow(r.context ?: r.text, r.text) else null
         val prompt = if (isTerm) Prompts.term(spec.family, r.language, context!!, r.text) else Prompts.text(spec.family, r.language, r.text)
-        val maxTokens = if (isTerm) 12 else (s.countTokens(r.text) * 2 + 24).coerceIn(32, 900)
+        val maxTokens = if (isTerm) 14 else (s.countTokens(r.text) * 2 + 24).coerceIn(32, 900)
         var lastEmit = 0L
         val result = s.generate(prompt, maxTokens, Prompts.repeatPenalty(spec.family)) { text ->
             if (!isTerm) {
@@ -271,7 +271,7 @@ class LocalTranslationEngine(
         fun cacheKey(spec: ModelSpec, r: TranslationRequest): String {
             val isTerm = r.kind == SelectionKind.Word || r.kind == SelectionKind.Expression
             val context = if (isTerm) Prompts.contextWindow(r.context ?: r.text, r.text) else ""
-            val raw = listOf(spec.id, if (isTerm) "term" else "text", r.language.tag, normalize(r.text), normalize(context)).joinToString("\u0001")
+            val raw = listOf(spec.id, if (isTerm) Prompts.termVersion(spec.family) else "text", r.language.tag, normalize(r.text), normalize(context)).joinToString("\u0001")
             return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
         }
 

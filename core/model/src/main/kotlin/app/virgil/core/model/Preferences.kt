@@ -57,11 +57,11 @@ data class AppPreferences(
     val dailyReviewLimit: Int = 40,
     val onboardingDone: Boolean = false,
     val speech: SpeechPreferences = SpeechPreferences(),
-    val dictionary: DictionaryPreferences = DictionaryPreferences(),
     val readingMode: ReadingMode = ReadingMode.Scroll,
     val translationStyle: TranslationStyle = TranslationStyle.Popover,
     /** Modos frase/parágrafo: traduzir cada unidade com a IA automaticamente ao chegar nela. */
     val autoTranslateUnits: Boolean = true,
+    val wordSource: WordTranslationSource = WordTranslationSource.Ai,
 )
 
 /**
@@ -77,9 +77,21 @@ data class SpeechPreferences(
 )
 
 /**
- * Dicionários importados. [dictionaryFirst]: nas consultas de palavra com verbete no dicionário, mostrar só o dicionário
- * (instantâneo) e deixar a tradução contextual por IA sob demanda — evita carregar o modelo e economiza bateria.
+ * De onde vem a tradução curta de uma palavra tocada (a nota que aparece no cartão, no texto e no vocabulário).
+ * Os verbetes dos dicionários importados aparecem no cartão em qualquer opção.
  */
-data class DictionaryPreferences(
-    val dictionaryFirst: Boolean = true,
-)
+enum class WordTranslationSource(val labelPt: String, val hintPt: String) {
+    Ai("IA do aparelho", "Traduz a palavra no contexto da frase (\"allé\" em \"je suis allé\" vira \"fui\"). Padrão."),
+    Dictionary("Dicionário", "Usa o verbete do dicionário importado. Sem verbete, nada é traduzido sozinho."),
+    Off("Desligada", "Não traduz sozinho. O botão \"Traduzir no contexto\" continua no cartão."),
+    ;
+
+    /** O que fazer ao tocar numa palavra. [hasEntry]: há verbete (inclusive o deduzido pela forma base, que o cartão rotula como tal); [aiReady]: há modelo de tradução utilizável. */
+    fun plan(hasEntry: Boolean, aiReady: Boolean): WordPlan = when (this) {
+        Ai -> if (aiReady || !hasEntry) WordPlan.RunAi else WordPlan.UseDictionary // sem modelo, o verbete é melhor que nada
+        Dictionary -> if (hasEntry) WordPlan.UseDictionary else WordPlan.Nothing
+        Off -> WordPlan.Nothing
+    }
+}
+
+enum class WordPlan { RunAi, UseDictionary, Nothing }
