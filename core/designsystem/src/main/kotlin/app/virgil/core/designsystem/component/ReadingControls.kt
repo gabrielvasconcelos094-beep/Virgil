@@ -130,11 +130,7 @@ fun ReadingControls(
 ) {
     val r = reading
     if (theme != null && onTheme != null) {
-        ChipRow {
-            listOf(ThemeMode.System to "Automático", ThemeMode.Light to "Claro", ThemeMode.Dark to "Escuro").forEach { (m, l) ->
-                QuietChip(l, theme == m) { onTheme(m) }
-            }
-        }
+        ThemePicker(theme, onTheme)
     }
     ChipRow { ReadingFont.entries.forEach { f -> QuietChip(f.labelPt, r.font == f) { onChange(r.copy(font = f)) } } }
     ThinSlider("Tamanho da letra", { "${it.toInt()} pt" }, r.fontSizeSp, 14f..30f, 15, { onChange(r.copy(fontSizeSp = it)) })
@@ -145,5 +141,13 @@ fun ReadingControls(
         QuietChip("Alinhado à esquerda", r.align == TextAlign.Start) { onChange(r.copy(align = TextAlign.Start)) }
         QuietChip("Justificado", r.align == TextAlign.Justify) { onChange(r.copy(align = TextAlign.Justify)) }
     }
+    ThinSlider("Brilho no leitor", { if (it < 0.05f) "do sistema" else "${(it * 100).toInt()}%" }, r.brightness, 0f..1f, 19, { onChange(r.copy(brightness = it)) })
+    SwitchRow("Manter a tela ligada", "A tela não apaga enquanto você lê", r.keepScreenOn) { onChange(r.copy(keepScreenOn = it)) }
     SwitchRow("Hifenização", "Quebra palavras longas no fim da linha", r.hyphenate) { onChange(r.copy(hyphenate = it)) }
+}
+
+/** Escolha do tema (todas as paletas do app, para o app inteiro e o leitor). */
+@Composable
+fun ThemePicker(theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
+    ChipRow { ThemeMode.entries.forEach { m -> QuietChip(m.labelPt, theme == m) { onTheme(m) } } }
 }

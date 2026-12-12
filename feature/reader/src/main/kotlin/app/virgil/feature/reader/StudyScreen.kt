@@ -127,6 +127,7 @@ fun StudyRoute(
     val speaking by vm.speaking.collectAsStateWithLifecycle()
     val marks by vm.marks.collectAsStateWithLifecycle()
     val leave = { vm.leave(); onClose() }
+    ReaderWindowEffects(prefs?.reading)
     BackHandler { if (state.lookup != null) vm.closeLookup() else leave() }
     StudyScreen(
         state = state, rate = prefs?.speech?.rate ?: 0.9f, fontSizeSp = prefs?.reading?.fontSizeSp ?: 19f,

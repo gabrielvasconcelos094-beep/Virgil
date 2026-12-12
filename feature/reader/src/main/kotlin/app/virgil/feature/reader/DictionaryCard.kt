@@ -211,13 +211,8 @@ internal fun DictionaryImageView(source: DictionarySource?, dictionaryId: String
     }
 }
 
-/** Tradução gravada no vocabulário: a da IA quando existe; senão, o resumo do verbete do dicionário importado (nunca inventada). */
-internal fun savedTranslation(l: LookupUi): String? {
-    (l.translation as? TranslationUi.Ready)?.let { return it.text }
-    val hit = l.dictionary.firstOrNull { !it.approximate } ?: l.dictionary.firstOrNull() ?: return null
-    // Dicionários que marcam as traduções (lang="pt") dão fichas mais limpas: só as traduções, sem pronúncia nem rótulos.
-    val glosses = hit.body.spans.filter { it.style == RichText.Style.Lang }.map { hit.body.plain(it.start, it.end) }.filter { it.isNotEmpty() }.distinct()
-    if (glosses.isNotEmpty()) return glosses.take(6).joinToString("; ").take(240)
-    val body = hit.body.plain().removePrefix(hit.headword).trim().replace('\n', ' ')
-    return body.take(240).takeIf { it.isNotBlank() }
-}
+/**
+ * Tradução da palavra neste contexto, a única que o balão, a nota sobre a palavra e o vocabulário usam. Vem só da IA:
+ * o texto do verbete (classe gramatical, exemplos, rótulos) nunca é usado no lugar dela — fica só no bloco do dicionário.
+ */
+internal fun savedTranslation(l: LookupUi): String? = (l.translation as? TranslationUi.Ready)?.text?.takeIf { it.isNotBlank() }

@@ -39,6 +39,8 @@ class PreferencesStore(context: Context) {
         val margin = intPreferencesKey("reading_margin")
         val align = stringPreferencesKey("reading_align")
         val hyphenate = booleanPreferencesKey("reading_hyphenate")
+        val keepScreenOn = booleanPreferencesKey("reading_keep_screen_on")
+        val brightness = floatPreferencesKey("reading_brightness")
         val autoSave = booleanPreferencesKey("auto_save_lookups")
         val widgetRefresh = stringPreferencesKey("widget_refresh")
         val widgetTheme = stringPreferencesKey("widget_theme")
@@ -70,6 +72,8 @@ class PreferencesStore(context: Context) {
                     horizontalMarginDp = p[K.margin] ?: r.horizontalMarginDp,
                     align = p[K.align].toEnum(r.align),
                     hyphenate = p[K.hyphenate] ?: r.hyphenate,
+                    keepScreenOn = p[K.keepScreenOn] ?: r.keepScreenOn,
+                    brightness = p[K.brightness] ?: r.brightness,
                 ),
                 autoSaveLookups = p[K.autoSave] ?: d.autoSaveLookups,
                 widgetRefresh = p[K.widgetRefresh].toEnum(d.widgetRefresh),
@@ -120,6 +124,8 @@ class PreferencesStore(context: Context) {
         it[K.margin] = r.horizontalMarginDp.coerceIn(8, 64)
         it[K.align] = r.align.name
         it[K.hyphenate] = r.hyphenate
+        it[K.keepScreenOn] = r.keepScreenOn
+        it[K.brightness] = if (r.brightness < 0.05f) 0f else r.brightness.coerceIn(0.05f, 1f)
     }
 }
 

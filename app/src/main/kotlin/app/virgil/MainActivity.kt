@@ -38,11 +38,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by container.preferences.preferences.collectAsStateWithLifecycle(initialValue = null)
             val mode = prefs?.theme ?: ThemeMode.System
-            val dark = when (mode) {
-                ThemeMode.System -> isSystemInDarkTheme()
-                ThemeMode.Light -> false
-                ThemeMode.Dark -> true
-            }
+            val dark = mode.isDark(isSystemInDarkTheme())
             // Barras do sistema transparentes, com ícones claros/escuros conforme o tema do app (não o do sistema).
             DisposableEffect(dark) {
                 val transparent = android.graphics.Color.TRANSPARENT

@@ -85,3 +85,49 @@ val MidnightLibrary = VirgilColors(
 )
 
 val LocalVirgilColors = staticCompositionLocalOf { PaperAndForest }
+
+/** Papel de livro envelhecido: fundo creme-amarelado, tinta marrom-escura. Menos brilho azul que o claro. */
+val SepiaPaper = PaperAndForest.copy(
+    background = Color(0xFFF1E4C8), surface = Color(0xFFF7EBD2), surfaceRaised = Color(0xFFFBF2DE), surfaceSunken = Color(0xFFE8D8B5),
+    primary = Color(0xFF4A3A22), onPrimary = Color(0xFFFBF2DE), secondary = Color(0xFF8C7B55), secondaryInk = Color(0xFF6E5F3C),
+    accent = Color(0xFFA9602F), accentInk = Color(0xFF8C4A1F),
+    textPrimary = Color(0xFF3B2F1E), textSecondary = Color(0xFF6B5A3E), textReading = Color(0xFF3B2F1E),
+    divider = Color(0xFFD9C79E), selection = Color(0x33A9602F), savedWordUnderline = Color(0x998C7B55),
+    markMeaning = Color(0x66D9A441), markPronunciation = Color(0x4D8C7B55),
+)
+
+/** Cinza-azulado frio e neutro, para quem acha o creme quente demais. */
+val MistGray = PaperAndForest.copy(
+    background = Color(0xFFE9ECEE), surface = Color(0xFFF1F3F4), surfaceRaised = Color(0xFFF8F9FA), surfaceSunken = Color(0xFFDDE1E4),
+    primary = Color(0xFF2F4552), onPrimary = Color(0xFFF8F9FA), secondary = Color(0xFF7A8C96), secondaryInk = Color(0xFF52666F),
+    accent = Color(0xFFB0694A), accentInk = Color(0xFF954F33),
+    textPrimary = Color(0xFF22282C), textSecondary = Color(0xFF59646B), textReading = Color(0xFF22282C),
+    divider = Color(0xFFCBD1D5), selection = Color(0x33B0694A), savedWordUnderline = Color(0x997A8C96),
+    markMeaning = Color(0x66E2B84C), markPronunciation = Color(0x4D7A8C96),
+)
+
+/** Escuro de cinza neutro (menos verde que o Midnight), contraste moderado para ler à noite. */
+val GraphiteNight = MidnightLibrary.copy(
+    background = Color(0xFF1E1F22), surface = Color(0xFF28292D), surfaceRaised = Color(0xFF303136), surfaceSunken = Color(0xFF17181A),
+    primary = Color(0xFFB4C4AA), onPrimary = Color(0xFF1E1F22), secondary = Color(0xFF7D8B78), secondaryInk = Color(0xFF9BA995),
+    textPrimary = Color(0xFFE6E4DE), textSecondary = Color(0xFFA9A8A2), textReading = Color(0xFFD3D1CA),
+    divider = Color(0xFF3F4046), savedWordUnderline = Color(0x807D8B78), markPronunciation = Color(0x737D8B78),
+)
+
+/** Preto puro: telas OLED gastam menos e o fundo some. Texto levemente suavizado para não ofuscar. */
+val PureBlack = MidnightLibrary.copy(
+    background = Color(0xFF000000), surface = Color(0xFF0D0D0D), surfaceRaised = Color(0xFF181818), surfaceSunken = Color(0xFF000000),
+    primary = Color(0xFFA9BDA0), onPrimary = Color(0xFF000000),
+    textPrimary = Color(0xFFDAD8D1), textSecondary = Color(0xFF9D9C95), textReading = Color(0xFFC4C2BB),
+    divider = Color(0xFF2A2A2A),
+)
+
+fun paletteFor(mode: app.virgil.core.model.ThemeMode, systemDark: Boolean): VirgilColors = when (mode) {
+    app.virgil.core.model.ThemeMode.System -> if (systemDark) MidnightLibrary else PaperAndForest
+    app.virgil.core.model.ThemeMode.Light -> PaperAndForest
+    app.virgil.core.model.ThemeMode.Sepia -> SepiaPaper
+    app.virgil.core.model.ThemeMode.Mist -> MistGray
+    app.virgil.core.model.ThemeMode.Dark -> MidnightLibrary
+    app.virgil.core.model.ThemeMode.Graphite -> GraphiteNight
+    app.virgil.core.model.ThemeMode.Black -> PureBlack
+}

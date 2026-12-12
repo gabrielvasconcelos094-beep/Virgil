@@ -147,6 +147,7 @@ fun ReaderRoute(
     DisposableEffect(audio) { onDispose { audio?.player?.stop() } }
 
     val p = prefs ?: return
+    ReaderWindowEffects(p.reading)
     ReaderScreen(
         state = state,
         reading = p.reading,
@@ -436,10 +437,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
             when (tab) {
                 0 -> {
                     SectionLabel("Aparência")
-                    ChipRow {
-                        listOf(app.virgil.core.model.ThemeMode.System to "Automático", app.virgil.core.model.ThemeMode.Light to "Claro", app.virgil.core.model.ThemeMode.Dark to "Escuro")
-                            .forEach { (m, l) -> QuietChip(l, theme == m) { vm.setTheme(m) } }
-                    }
+                    app.virgil.core.designsystem.component.ThemePicker(theme) { vm.setTheme(it) }
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {

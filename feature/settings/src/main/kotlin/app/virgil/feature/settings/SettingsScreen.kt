@@ -138,11 +138,7 @@ fun SettingsScreen(
         }
 
         SectionLabel("Aparência")
-        ChipRow {
-            listOf(ThemeMode.System to "Automático", ThemeMode.Light to "Claro", ThemeMode.Dark to "Escuro").forEach { (m, label) ->
-                QuietChip(label, prefs.theme == m) { onTheme(m) }
-            }
-        }
+        app.virgil.core.designsystem.component.ThemePicker(prefs.theme, onTheme)
 
         Divider()
         SectionLabel("Leitura")

@@ -105,6 +105,9 @@ internal fun LookupCard(
                         Spacer(Modifier.width(Spacing.md))
                         Column {
                             Text(l.text, style = ForeignTermStyle, color = Virgil.colors.textPrimary)
+                            // 1º a tradução daquela palavra neste contexto; 2º a pronúncia da forma exata do texto; 3º o dicionário
+                            Spacer(Modifier.height(Spacing.xs))
+                            TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)
                             IpaLine(l.ipa)
                         }
                     }
@@ -116,7 +119,7 @@ internal fun LookupCard(
                     DictionaryBlock(l.dictionary, onOpenDictionaryEntry, dictionaryImages)
                     Spacer(Modifier.height(Spacing.sm))
                 }
-                TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)
+                if (!isTerm) TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)
                 if (isTerm && l.context != null && l.context != l.text) {
                     Spacer(Modifier.height(Spacing.md))
                     VirgilDivider()

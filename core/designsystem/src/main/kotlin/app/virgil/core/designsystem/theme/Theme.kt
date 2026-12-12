@@ -52,12 +52,7 @@ private fun VirgilColors.toMaterial() = if (isDark) darkColorScheme(
 
 @Composable
 fun VirgilTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
-    val dark = when (mode) {
-        ThemeMode.System -> isSystemInDarkTheme()
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
-    val colors = if (dark) MidnightLibrary else PaperAndForest
+    val colors = paletteFor(mode, isSystemInDarkTheme())
     CompositionLocalProvider(LocalVirgilColors provides colors) {
         MaterialTheme(
             colorScheme = colors.toMaterial(),

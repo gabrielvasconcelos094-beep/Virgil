@@ -45,3 +45,9 @@ Tabela `chapter_audio` (banco v4, migração automática testada). Apagar um áu
 
 ## O que não foi verificado
 ONNX Runtime em arm64, `synthesizeToFile` (o formato de saída depende do fornecedor da voz), `MediaPlayer`, notificação do serviço em primeiro plano, seletor de pastas e transferência entre aparelhos: tudo exige aparelho e não pôde ser testado aqui.
+
+## Adendo (0.6.2): voz neural britânica
+Candidatas: Piper `en_GB` (alba, alan, jenny_dioco, cori…, ONNX) e Kokoro-82M (`bf_emma`, `bm_george`…, Apache-2.0, ONNX). As duas
+precisam converter texto em fonemas britânicos antes do modelo (Piper: espeak-ng, GPL; Kokoro: léxico do misaki, com espeak-ng
+para palavras ausentes). Sem esse conversor offline e com licença compatível, o áudio sairia errado, então nenhuma foi integrada.
+Hoje o inglês britânico é a voz do sistema (en-GB); o MMS neural "eng" não tem sotaque definido.

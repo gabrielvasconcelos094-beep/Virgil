@@ -57,4 +57,16 @@ class WordNoteTest {
             assertThat(source.substring(span.start, span.end)).isEqualTo("replied")
         }
     }
+
+    private fun lookup(t: TranslationUi) = LookupUi(
+        TextSelection(0, start, end, app.virgil.core.model.SelectionKind.Word), "replied", source, t, saved = false,
+    )
+
+    /** O balão sobre a palavra só mostra a tradução da IA no contexto; texto de verbete (classe gramatical etc.) nunca. */
+    @Test fun balaoSoUsaATraducaoDaIa() {
+        assertThat(wordNote(lookup(TranslationUi.Ready("respondeu", false)), TranslationStyle.Popover)?.text).isEqualTo("respondeu")
+        for (t in listOf(TranslationUi.Skipped, TranslationUi.NoModel, TranslationUi.Working)) {
+            assertThat(wordNote(lookup(t), TranslationStyle.Popover)).isNull()
+        }
+    }
 }

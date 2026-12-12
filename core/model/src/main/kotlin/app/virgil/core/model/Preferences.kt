@@ -1,6 +1,18 @@
 package app.virgil.core.model
 
-enum class ThemeMode { System, Light, Dark }
+/** Aparência do app e do leitor. [dark] nulo = segue o sistema. */
+enum class ThemeMode(val labelPt: String, val dark: Boolean?) {
+    System("Automático", null),
+    Light("Claro", false),
+    Sepia("Sépia", false),
+    Mist("Névoa", false),
+    Dark("Escuro", true),
+    Graphite("Grafite", true),
+    Black("Preto", true),
+    ;
+
+    fun isDark(systemDark: Boolean): Boolean = dark ?: systemDark
+}
 
 enum class ReadingFont(val labelPt: String) {
     Literata("Literata"),
@@ -35,6 +47,10 @@ data class ReadingPreferences(
     val horizontalMarginDp: Int = 24,
     val align: TextAlign = TextAlign.Start,
     val hyphenate: Boolean = true,
+    /** Mantém a tela acesa enquanto o leitor está aberto. */
+    val keepScreenOn: Boolean = false,
+    /** Brilho da tela só no leitor; 0 = o do sistema. */
+    val brightness: Float = 0f,
 )
 
 enum class WidgetRefresh(val minutes: Long, val labelPt: String) {
