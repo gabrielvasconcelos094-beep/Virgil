@@ -99,9 +99,6 @@ fun ModelsRoute(
     audio: ChapterAudioStore,
     onOpenAudioLibrary: () -> Unit,
     onBack: () -> Unit,
-    mlkit: app.virgil.engine.translation.MlKitBackend? = null,
-    engineKind: app.virgil.core.model.TranslationEngineKind = app.virgil.core.model.TranslationEngineKind.Llm,
-    onEngineKind: (app.virgil.core.model.TranslationEngineKind) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -221,8 +218,6 @@ fun ModelsRoute(
             LinearProgressIndicator(Modifier.padding(horizontal = Spacing.screen).fillMaxWidth().height(2.dp), color = Virgil.colors.primary, trackColor = Virgil.colors.divider)
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.accentInk, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm)) }
-
-        if (mlkit != null) TranslationEngineSection(mlkit, engineKind, onEngineKind)
 
         // ------------------------------------------------------------------ Instalados
         SectionLabel("Instalados", Modifier.padding(top = Spacing.md))
@@ -348,7 +343,6 @@ private fun statusLine(s: EngineStatus): String? = when (s) {
     is EngineStatus.Loading -> "Carregando ${s.model.displayName} na memória…"
     is EngineStatus.Ready -> "${s.model.displayName} carregado e pronto."
     is EngineStatus.Failed -> "Erro: ${s.message}"
-    is EngineStatus.External -> "${s.name} em uso."
     else -> null
 }
 

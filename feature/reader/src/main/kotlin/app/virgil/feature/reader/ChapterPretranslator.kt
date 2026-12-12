@@ -39,9 +39,6 @@ data class PretranslationState(
  * Vale enquanto o app está aberto: não há serviço em segundo plano. O que já foi traduzido não se perde ao parar.
  */
 class ChapterPretranslator(private val translator: Translator, private val scope: CoroutineScope) {
-    /** Só o motor lento (IA) se beneficia de traduzir à frente; com o ML Kit, a tradução é instantânea e nada é guardado. */
-    val available: Boolean get() = translator.prefersBackgroundWork
-
     private val _state = MutableStateFlow(PretranslationState())
     val state: StateFlow<PretranslationState> = _state.asStateFlow()
     private var job: Job? = null
@@ -74,7 +71,7 @@ class ChapterPretranslator(private val translator: Translator, private val scope
     }
 
     fun start(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int = 0) {
-        if (!translator.prefersBackgroundWork || _state.value.running) return
+        if (_state.value.running) return
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) {
             _state.value = PretranslationState(bookId, chapterIndex, error = "Instale um modelo de tradução para traduzir o capítulo.")
@@ -120,7 +117,6 @@ class ChapterPretranslator(private val translator: Translator, private val scope
      * aberto) cancela o trabalho em andamento para o toque não esperar na fila.
      */
     fun follow(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, block: Int, paused: Boolean, ahead: Int = 3) {
-        if (!translator.prefersBackgroundWork) return
         if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return

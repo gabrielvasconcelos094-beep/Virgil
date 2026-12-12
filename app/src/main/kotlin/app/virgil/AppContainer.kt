@@ -15,8 +15,6 @@ import app.virgil.engine.books.importer.ImportController
 import app.virgil.engine.analysis.AnalysisScheduler
 import app.virgil.engine.analysis.BookInsights
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -60,18 +58,9 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.e("Virgil", "falha em tarefa de fundo", e) })
     val analysisScheduler by lazy { AnalysisScheduler(appContext, database, appScope) }
     private val translatorLazy = lazy { LocalTranslationEngine(database, models, appContext.applicationInfo.nativeLibraryDir) }
-    private val llmEngine by translatorLazy
-    /** Tradutor offline do Google ML Kit (opção ao lado da IA do aparelho). */
-    val mlKit: app.virgil.engine.translation.MlKitBackend by lazy { app.virgil.engine.translation.GoogleMlKitBackend() }
-    /** O que a interface usa: escolhe entre a IA do aparelho e o ML Kit conforme a preferência. */
-    val translator: app.virgil.engine.translation.Translator by lazy {
-        app.virgil.engine.translation.SwitchableTranslator(
-            llmEngine, app.virgil.engine.translation.MlKitTranslator(mlKit),
-            preferences.preferences.map { it.translationEngine }.distinctUntilChanged(), appScope,
-        )
-    }
+    val translator by translatorLazy
     /** Evita criar o motor só para responder a onTrimMemory. */
-    val translatorIfCreated: LocalTranslationEngine? get() = if (translatorLazy.isInitialized()) llmEngine else null
+    val translatorIfCreated: LocalTranslationEngine? get() = if (translatorLazy.isInitialized()) translator else null
     /** Voz do sistema (TextToSpeech); criada na primeira tela que precisa dela. */
     val speech by lazy { app.virgil.engine.speech.AndroidSpeechEngine(appContext) }
     /** Léxicos IPA offline (assets), carregados por idioma sob demanda. */

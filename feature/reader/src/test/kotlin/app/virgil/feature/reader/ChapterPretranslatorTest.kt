@@ -123,12 +123,4 @@ class ChapterPretranslatorTest {
         p.start(1, 0, Language.EN_GB, doc); waitDone(p)
         assertThat(t.seen.all { it.background }).isTrue()
     }
-
-    @Test fun motorRapidoNaoTraduzAFrente() {
-        val t = object : Translator by Fake() { override val prefersBackgroundWork get() = false }
-        val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
-        assertThat(p.available).isFalse()
-        p.start(1, 0, Language.EN_GB, doc)
-        assertThat(p.state.value.running).isFalse()
-    }
 }

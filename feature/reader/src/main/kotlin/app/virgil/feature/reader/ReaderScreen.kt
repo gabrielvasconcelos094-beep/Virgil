@@ -458,7 +458,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {
-                    if (pretranslator != null && pretranslator.available) PretranslationSection(pretranslator, bookId, state, vm, prefs.translateAhead)
+                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm, prefs.translateAhead)
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }

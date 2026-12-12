@@ -56,8 +56,6 @@ sealed interface EngineStatus {
     data class Loading(val model: ModelSpec) : EngineStatus
     data class Ready(val model: ModelSpec) : EngineStatus
     data class Failed(val model: ModelSpec, val message: String) : EngineStatus
-    /** Motor externo ao llama.cpp (Google ML Kit): pronto; falta de idioma baixado vem como erro do pedido. */
-    data class External(val name: String) : EngineStatus
 }
 
 /** Interface usada pela interface do leitor; permite trocar o motor (ou simulá-lo em testes de UI). */
@@ -68,8 +66,6 @@ interface Translator {
     fun release()
     /** O leitor abriu um livro em [language]: carregar o modelo antes do primeiro toque. */
     fun warmUp(language: Language) {}
-    /** O motor é lento o bastante para valer traduzir à frente em segundo plano (IA sim; ML Kit, rápido, não). */
-    val prefersBackgroundWork: Boolean get() = true
 }
 
 /**
