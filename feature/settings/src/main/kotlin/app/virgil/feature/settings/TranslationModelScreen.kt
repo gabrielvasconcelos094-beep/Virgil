@@ -3,6 +3,7 @@ package app.virgil.feature.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,14 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.virgil.core.designsystem.component.PrimaryButton
 import app.virgil.core.designsystem.component.SectionLabel
+import app.virgil.core.designsystem.component.TonalButton
 import app.virgil.core.designsystem.component.SwitchRow
 import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.Spacing
@@ -146,9 +151,10 @@ fun TranslationModelRoute(store: ModelStore, translator: Translator, onBack: () 
                 "O arquivo só é aceito se for idêntico ao oficial (verificação SHA-256).",
             style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen),
         )
-        OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md)) {
-            Text(if (importing) "Verificando arquivo…" else "Instalar a partir de arquivo")
-        }
+        TonalButton(
+            if (importing) "Verificando arquivo…" else "Instalar a partir de arquivo", onClick = { picker.launch(arrayOf("*/*")) }, enabled = !importing,
+            modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md), icon = Icons.Outlined.FileOpen,
+        )
     }
 
     confirmLicense?.let { spec ->
@@ -198,7 +204,12 @@ private fun ModelCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(spec.displayName, style = MaterialTheme.typography.titleMedium, color = Virgil.colors.textPrimary, modifier = Modifier.weight(1f))
-            if (recommended) Text("RECOMENDADO", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
+            if (recommended) {
+                Text(
+                    "Recomendado", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.accentInk,
+                    modifier = Modifier.clip(VirgilShapes.extraSmall).background(Virgil.colors.accent.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
         Text(spec.summaryPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
         Text("${gb(spec.sizeBytes)} · ${spec.licenseName}", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
@@ -225,9 +236,10 @@ private fun ModelCard(
             }
             ModelStore.STATUS_FAILED -> {
                 Text(progress?.error ?: "O download falhou.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error)
-                OutlinedButton(onClick = onDownload) { Text("Tentar novamente") }
+                PrimaryButton("Tentar novamente", onClick = onDownload)
             }
-            else -> OutlinedButton(onClick = onDownload) { Text("Baixar (${gb(spec.sizeBytes)})") }
+            else -> if (recommended) PrimaryButton("Baixar (${gb(spec.sizeBytes)})", onClick = onDownload, icon = Icons.Outlined.Download)
+            else TonalButton("Baixar (${gb(spec.sizeBytes)})", onClick = onDownload, icon = Icons.Outlined.Download)
         }
     }
 }

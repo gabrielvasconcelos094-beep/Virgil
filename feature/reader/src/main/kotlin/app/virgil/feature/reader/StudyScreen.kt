@@ -105,7 +105,7 @@ fun StudyRoute(
     BackHandler { if (state.lookup != null) vm.closeLookup() else leave() }
     StudyScreen(
         state = state, rate = prefs?.speech?.rate ?: 0.9f, fontSizeSp = prefs?.reading?.fontSizeSp ?: 19f,
-        speaking = speaking, vm = vm, onClose = leave, onOpenTranslationSettings = onOpenTranslationSettings,
+        speaking = speaking, vm = vm, onClose = leave, onOpenTranslationSettings = onOpenTranslationSettings, dictionary = dictionary,
     )
 }
 
@@ -118,6 +118,7 @@ internal fun StudyScreen(
     vm: StudyViewModel,
     onClose: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
+    dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
     val unit = state.unit
     Box(Modifier.fillMaxSize().background(Virgil.colors.background)) {
@@ -223,7 +224,7 @@ internal fun StudyScreen(
                     onPlay = vm::speakWord,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry)
+                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary)
             }
         }
     }

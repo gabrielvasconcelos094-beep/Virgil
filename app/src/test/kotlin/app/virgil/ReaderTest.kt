@@ -325,6 +325,53 @@ class ReaderTest {
         lib.close()
     }
 
+    private fun figure(w: Int, h: Int, glyph: Boolean): ByteArray {
+        val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        if (glyph) { g.color = java.awt.Color(0x30, 0x48, 0x3C); g.fillOval(0, 2, w, h - 4) }
+        else {
+            g.color = java.awt.Color(0xF2, 0xE9, 0xD8); g.fillRect(0, 0, w, h)
+            g.color = java.awt.Color(0xB7, 0x79, 0x55); g.fillRect(14, h - 40, 36, 30); g.fillRect(70, h - 62, 36, 52)
+            g.color = java.awt.Color(0x30, 0x48, 0x3C); g.drawRect(2, 2, w - 5, h - 5); g.fillOval(w - 60, 14, 34, 34)
+        }
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+    }
+
+    /** Verbete com símbolo em linha e figura em bloco: o cartão mostra as duas imagens (decodificadas de verdade). */
+    @Test fun verbeteComImagensNoCartao() {
+        val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder(), tmp.newFolder())
+        val bytes = MiniMobi.build(
+            "Mini EN-PT / Imagens", 9, 0x16,
+            listOf(MiniMobi.Word("Bennet", "<img recindex=\"1\"/> [ˈbɛnɪt] <i>n.</i> <span lang=\"pt\">sobrenome</span>; <span lang=\"pt\">família Bennet</span><br/><img recindex=\"2\"/>")),
+            images = listOf(figure(14, 14, true), figure(200, 120, false)),
+        )
+        runBlocking { lib.import("img.mobi") { java.io.ByteArrayInputStream(bytes) } }
+        assertThat(lib.dictionaries.value.single().imageCount).isEqualTo(2)
+        runBlocking { PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())).update { setTheme(ThemeMode.Dark) } }
+        compose.setContent {
+            VirgilTheme(ThemeMode.Dark) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
+                        preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
+                        translator = FakeTranslator(), imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        dictionary = lib,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height / 2f))
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        Thread.sleep(500); compose.waitForIdle()                         // decodificação das imagens (fora da thread principal)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-imagens-escuro.png")
+        lib.close()
+    }
+
     /** Tradutor que devolve "[pt] texto" e registra os pedidos (para verificar pré-tradução e contexto). */
     private class EchoTranslator : Translator {
         override val status = MutableStateFlow<EngineStatus>(EngineStatus.Ready(ModelCatalog.TranslateGemma4B))
@@ -474,7 +521,7 @@ class ReaderTest {
                 }
             }
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Dificuldade estimada".uppercase()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Dificuldade estimada").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/analise-livro.png")
     }

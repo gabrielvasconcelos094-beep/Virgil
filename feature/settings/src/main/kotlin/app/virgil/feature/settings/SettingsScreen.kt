@@ -16,6 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -47,7 +51,10 @@ import app.virgil.core.data.ProfileRepository
 import app.virgil.core.designsystem.component.ChipRow
 import app.virgil.core.designsystem.component.QuietChip
 import app.virgil.core.designsystem.component.ReadingControls
+import app.virgil.core.designsystem.component.GroupDivider
+import app.virgil.core.designsystem.component.NavRow
 import app.virgil.core.designsystem.component.SectionLabel
+import app.virgil.core.designsystem.component.SettingsGroup
 import app.virgil.core.designsystem.component.SwitchRow
 import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.Spacing
@@ -149,43 +156,35 @@ fun SettingsScreen(
 
         Divider()
         SectionLabel("Vocabulário")
-        SwitchRow("Salvar consultas automaticamente", "Palavras e expressões consultadas no leitor entram no vocabulário", prefs.autoSaveLookups, onAutoSave)
+        SwitchRow("Salvar consultas automaticamente", "Palavras e expressões consultadas no leitor entram no vocabulário", prefs.autoSaveLookups) { onAutoSave(it) }
 
         Divider()
         SectionLabel("Widget da tela inicial")
         Text("Mostra uma palavra do seu vocabulário. Para adicioná-lo, toque e segure na tela inicial do Android e escolha Widgets → Virgil.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
         ChipRow { WidgetRefresh.entries.forEach { r -> QuietChip(r.labelPt, prefs.widgetRefresh == r) { onWidgetRefresh(r) } } }
         ChipRow { WidgetTheme.entries.forEach { t -> QuietChip(t.labelPt, prefs.widgetTheme == t) { onWidgetTheme(t) } } }
-        SwitchRow("Mostrar a frase do livro", "Quando o widget tiver espaço", prefs.widgetShowExample, onWidgetExample)
+        SwitchRow("Mostrar a frase do livro", "Quando o widget tiver espaço", prefs.widgetShowExample) { onWidgetExample(it) }
 
         Divider()
-        SectionLabel("Tradução")
-        Column(Modifier.fillMaxWidth().clickable(onClick = onOpenTranslation).padding(horizontal = Spacing.screen, vertical = Spacing.sm)) {
-            Text("Modelo de tradução", style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
-            Text(
+        SectionLabel("Recursos no aparelho")
+        SettingsGroup {
+            NavRow(
+                Icons.Outlined.Translate, "Modelo de tradução",
                 translationSummary ?: "Nenhum modelo instalado. A tradução acontece inteiramente no aparelho; o modelo é baixado uma única vez.",
-                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+                onOpenTranslation,
             )
-        }
-
-        Divider()
-        SectionLabel("Dicionários")
-        Column(Modifier.fillMaxWidth().clickable(onClick = onOpenDictionaries).padding(horizontal = Spacing.screen, vertical = Spacing.sm)) {
-            Text("Dicionários importados", style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
-            Text(
-                dictionarySummary ?: "Importe um dicionário do Kindle (MOBI) para consultas instantâneas e offline.",
-                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.MenuBook, "Dicionários",
+                dictionarySummary ?: "Importe um dicionário do Kindle (MOBI) ou em EPUB para consultas instantâneas e offline.",
+                onOpenDictionaries,
             )
-        }
-
-        Divider()
-        SectionLabel("Pronúncia")
-        Column(Modifier.fillMaxWidth().clickable(onClick = onOpenSpeech).padding(horizontal = Spacing.screen, vertical = Spacing.sm)) {
-            Text("Voz e transcrição fonética", style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
-            Text(
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.VolumeUp, "Voz e transcrição fonética",
                 "Voz do Android no idioma do livro · velocidade ${SpeechRates.firstOrNull { kotlin.math.abs(it.first - prefs.speech.rate) < 0.01f }?.second?.lowercase() ?: "personalizada"}" +
                     (if (prefs.speech.autoPlay) " · toca ao consultar" else "") + (if (prefs.speech.showIpa) " · IPA" else ""),
-                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+                onOpenSpeech,
             )
         }
 
@@ -196,11 +195,8 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen),
         )
-        Text(
-            "Licenças de código aberto",
-            style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary,
-            modifier = Modifier.clickable(onClick = onOpenLicenses).padding(horizontal = Spacing.screen, vertical = Spacing.md),
-        )
+        Spacer(Modifier.height(Spacing.md))
+        SettingsGroup { NavRow(Icons.Outlined.Info, "Licenças de código aberto", null, onOpenLicenses) }
     }
 }
 

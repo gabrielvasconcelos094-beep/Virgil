@@ -55,12 +55,12 @@ fun ScreenHeader(
     }
 }
 
-/** Rótulo de seção em versaletes discretos. */
+/** Rótulo de seção: Inter semibold em verde-sálvia, em caixa de frase (sem versaletes). */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        text,
+        style = MaterialTheme.typography.titleSmall,
         color = Virgil.colors.secondaryInk,
         modifier = modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
     )

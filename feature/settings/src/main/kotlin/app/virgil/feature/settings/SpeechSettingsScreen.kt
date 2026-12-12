@@ -92,8 +92,8 @@ internal fun SpeechSettingsScreen(
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
         )
-        SwitchRow("Tocar ao tocar numa palavra", "A pronúncia começa assim que o cartão abre", prefs.autoPlay, onAutoPlay)
-        SwitchRow("Mostrar transcrição fonética (IPA)", "Do Wiktionary; palavras sem transcrição não mostram nenhuma", prefs.showIpa, onShowIpa)
+        SwitchRow("Tocar ao tocar numa palavra", "A pronúncia começa assim que o cartão abre", prefs.autoPlay) { onAutoPlay(it) }
+        SwitchRow("Mostrar transcrição fonética (IPA)", "Do Wiktionary; palavras sem transcrição não mostram nenhuma", prefs.showIpa) { onShowIpa(it) }
 
         SectionLabel("Velocidade")
         ChipRow { SpeechRates.forEach { (r, label) -> QuietChip(label, kotlin.math.abs(prefs.rate - r) < 0.01f) { onRate(r) } } }

@@ -147,6 +147,7 @@ fun ReaderRoute(
             val (c, o) = vm.currentPosition() ?: (state.chapterIndex to 0)
             vm.hideControls(); open(mode, c, o)
         } },
+        dictionary = dictionary,
     )
 }
 
@@ -166,6 +167,7 @@ private fun ReaderScreen(
     onBookDetails: () -> Unit,
     theme: app.virgil.core.model.ThemeMode,
     onStudy: ((StudyMode) -> Unit)? = null,
+    dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
     var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type"
     val listState = rememberLazyListState()
@@ -267,7 +269,7 @@ private fun ReaderScreen(
                     onPlay = vm::speak,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry)
+                LookupCard(l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary)
             }
         }
     }

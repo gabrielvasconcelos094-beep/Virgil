@@ -1,6 +1,13 @@
 package app.virgil.feature.reader
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +26,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,7 +43,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.virgil.core.designsystem.component.PrimaryButton
 import app.virgil.core.designsystem.component.QuietChip
+import app.virgil.core.designsystem.component.TonalButton
 import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.ForeignTermStyle
 import app.virgil.core.designsystem.theme.IpaStyle
@@ -61,6 +71,7 @@ internal fun LookupCard(
     showKinds: Boolean = true,
     onTranslateInContext: () -> Unit = {},
     onOpenDictionaryEntry: (dictionaryId: String, position: Long) -> Unit = { _, _ -> },
+    dictionaryImages: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val isTerm = l.selection.kind == SelectionKind.Word || l.selection.kind == SelectionKind.Expression
@@ -83,14 +94,21 @@ internal fun LookupCard(
             }
             Column(Modifier.padding(end = Spacing.lg).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                 if (isTerm) {
-                    Text(l.text, style = ForeignTermStyle, color = Virgil.colors.textPrimary)
-                    IpaLine(l.ipa)
+                    // a fita terracota ao lado do termo: o ponto de apoio do cartão (como o marcador de página de um livro)
+                    Row(Modifier.height(IntrinsicSize.Min)) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Virgil.colors.accent))
+                        Spacer(Modifier.width(Spacing.md))
+                        Column {
+                            Text(l.text, style = ForeignTermStyle, color = Virgil.colors.textPrimary)
+                            IpaLine(l.ipa)
+                        }
+                    }
                 } else {
                     Text(l.text, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VirgilFonts.Literata), color = Virgil.colors.textPrimary)
                 }
                 Spacer(Modifier.height(Spacing.sm))
                 if (isTerm && l.dictionary.isNotEmpty()) {
-                    DictionaryBlock(l.dictionary, onOpenDictionaryEntry)
+                    DictionaryBlock(l.dictionary, onOpenDictionaryEntry, dictionaryImages)
                     Spacer(Modifier.height(Spacing.sm))
                 }
                 TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)
@@ -105,21 +123,20 @@ internal fun LookupCard(
                     )
                 }
             }
-            Row(Modifier.padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                if (speech != null) {
-                    val playing = speech.playing
-                    TextButton(onClick = speech.onPlay) {
-                        Icon(if (playing) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp, null, Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (playing) "Parar" else "Ouvir")
+            Row(Modifier.padding(top = Spacing.sm, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                if (isTerm) {
+                    if (l.saved) {
+                        Row(Modifier.padding(horizontal = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = Virgil.colors.primary)
+                            Spacer(Modifier.size(6.dp))
+                            Text("No vocabulário", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary)
+                        }
+                    } else {
+                        PrimaryButton("Salvar no vocabulário", onClick = onSave, icon = Icons.Outlined.BookmarkAdd, compact = true)
                     }
                 }
-                if (isTerm) {
-                    TextButton(onClick = onSave, enabled = !l.saved) {
-                        Icon(if (l.saved) Icons.Outlined.Check else Icons.Outlined.BookmarkAdd, null, Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (l.saved) "No vocabulário" else "Salvar no vocabulário")
-                    }
+                if (speech != null) {
+                    TonalButton(if (speech.playing) "Parar" else "Ouvir", onClick = speech.onPlay, icon = if (speech.playing) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp, compact = true)
                 }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { clipboard.setText(AnnotatedString(l.text)) }) { Icon(Icons.Outlined.ContentCopy, "Copiar texto", tint = Virgil.colors.textSecondary) }
@@ -170,9 +187,7 @@ private fun VoiceNotice(s: SpeechControls) {
 @Composable
 private fun TranslationArea(t: TranslationUi, isTerm: Boolean, onOpenSettings: () -> Unit, onTranslateInContext: () -> Unit) {
     when (t) {
-        TranslationUi.Skipped -> TextButton(onClick = onTranslateInContext, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text("Traduzir no contexto (IA)")
-        }
+        TranslationUi.Skipped -> TonalButton("Traduzir no contexto (IA)", onClick = onTranslateInContext, icon = Icons.Outlined.Translate, compact = true)
         TranslationUi.NoModel -> Column {
             Text(
                 "Tradução local ainda não disponível: nenhum modelo de tradução instalado.",

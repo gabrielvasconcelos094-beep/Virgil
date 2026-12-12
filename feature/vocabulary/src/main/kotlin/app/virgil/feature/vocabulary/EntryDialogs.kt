@@ -91,7 +91,7 @@ internal fun EntrySheet(
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).navigationBarsPadding().padding(bottom = Spacing.xl),
         ) {
-            Text(e.language.displayNamePt.uppercase(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
+            Text(e.language.displayNamePt, style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
             Spacer(Modifier.height(Spacing.xs))
             Text(e.term, style = ForeignTermStyle, color = Virgil.colors.textPrimary)
             if (!e.lemma.isNullOrBlank() && e.lemma != e.term) {

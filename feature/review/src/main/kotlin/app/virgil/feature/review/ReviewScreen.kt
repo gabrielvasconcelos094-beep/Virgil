@@ -188,7 +188,7 @@ private fun ReviewCard(s: ReviewUi.Session, onReveal: () -> Unit, onRate: (Ratin
         }
         ThinProgress((s.position - 1).toFloat() / s.total.coerceAtLeast(1))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Spacing.xl), verticalArrangement = Arrangement.Center) {
-            Text(item.language.displayNamePt.uppercase(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
+            Text(item.language.displayNamePt, style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
             Spacer(Modifier.height(Spacing.sm))
             Text(item.term, style = ForeignTermStyle.copy(fontSize = ForeignTermStyle.fontSize * 1.4f, lineHeight = ForeignTermStyle.lineHeight * 1.4f), color = Virgil.colors.textPrimary)
             item.context?.let { ctx ->

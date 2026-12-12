@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import app.virgil.core.data.LanguageProfile
 import app.virgil.core.designsystem.component.DifficultyStrip
@@ -72,7 +74,7 @@ class ScreenshotTest {
     )
 
     /** Renderiza o conteúdo no tema claro e depois no escuro (um único setContent por teste). */
-    private fun shot(name: String, themes: List<Boolean> = listOf(false, true), content: @Composable () -> Unit) {
+    private fun shot(name: String, themes: List<Boolean> = listOf(false, true), scroll: Boolean = false, content: @Composable () -> Unit) {
         var dark by mutableStateOf(themes.first())
         compose.setContent {
             VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
@@ -82,6 +84,7 @@ class ScreenshotTest {
         themes.forEach { d ->
             dark = d
             compose.waitForIdle()
+            if (scroll && d == themes.first()) { repeat(3) { compose.onRoot().performTouchInput { swipeUp() } }; compose.waitForIdle() }
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-${if (d) "escuro" else "claro"}.png")
         }
     }
@@ -102,6 +105,31 @@ class ScreenshotTest {
                 onBack = {}, onTheme = {}, onReading = {}, onAutoSave = {}, onLevel = { _, _ -> }, onOpenLicenses = {},
             )
         }
+    }
+
+    @Test fun configuracoesRecursos() {
+        shot("configuracoes-recursos", listOf(false, true), scroll = true) {
+            SettingsScreen(
+                prefs = AppPreferences(),
+                profiles = Language.Learnable.map { LanguageProfile(it, null) },
+                onBack = {}, onTheme = {}, onReading = {}, onAutoSave = {}, onLevel = { _, _ -> }, onOpenLicenses = {},
+                dictionarySummary = "Porto Editora EN-PT · 31.622 verbetes",
+            )
+        }
+    }
+
+    @Test fun dicionarios() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val lib = app.virgil.engine.dictionary.DictionaryLibrary(java.io.File(ctx.cacheDir, "shots-dicts").apply { deleteRecursively(); mkdirs() }, java.io.File(ctx.cacheDir, "shots-cache"))
+        kotlinx.coroutines.runBlocking {
+            lib.import("a.mobi") { java.io.ByteArrayInputStream(MiniMobi.build("Dicionário Inglês-Português / Exemplo", 9, 0x16, listOf(MiniMobi.Word("cat", "gato")))) }
+            lib.import("b.mobi") { java.io.ByteArrayInputStream(MiniMobi.build("Dictionnaire français-portugais", 0x0C, 0x16, listOf(MiniMobi.Word("chat", "gato")))) }
+        }
+        val prefs = app.virgil.core.data.PreferencesRepository(app.virgil.core.datastore.PreferencesStore(ctx))
+        shot("dicionarios") {
+            app.virgil.feature.settings.DictionarySettingsRoute(lib, prefs, kotlinx.coroutines.GlobalScope, onBack = {})
+        }
+        lib.close()
     }
 
     @Test fun traducao() {

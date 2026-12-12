@@ -8,19 +8,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.virgil.core.data.PreferencesRepository
+import app.virgil.core.designsystem.component.PrimaryButton
 import app.virgil.core.designsystem.component.SectionLabel
+import app.virgil.core.designsystem.component.SettingsGroup
 import app.virgil.core.designsystem.component.SwitchRow
 import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.Spacing
@@ -76,16 +82,16 @@ fun DictionarySettingsRoute(
             Text("Dicionários", style = MaterialTheme.typography.headlineSmall, color = Virgil.colors.textPrimary)
         }
         Text(
-            "Importe um dicionário no formato do Kindle (MOBI/AZW sem proteção DRM, como os que você instala no seu Kindle). " +
-                "As consultas ficam instantâneas e funcionam sem internet. Os arquivos ficam só neste aparelho; " +
-                "importe apenas dicionários que você tem o direito de usar.",
+            "Importe dicionários do Kindle: arquivos MOBI/AZW ou EPUB com marcação de dicionário, sem proteção DRM. " +
+                "As consultas ficam instantâneas, funcionam sem internet e mostram as imagens do verbete. " +
+                "Os arquivos ficam só neste aparelho; importe apenas dicionários que você tem o direito de usar.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
         )
 
         Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             val running = importState as? ImportState.Running
-            Button(onClick = { library.clearImportResult(); picker.launch(arrayOf("*/*")) }, enabled = running == null) { Text("Importar dicionário…") }
+            PrimaryButton("Importar dicionário", onClick = { library.clearImportResult(); picker.launch(arrayOf("*/*")) }, enabled = running == null, icon = Icons.Outlined.Add)
             when (val st = importState) {
                 is ImportState.Running -> {
                     Text(
@@ -99,13 +105,13 @@ fun DictionarySettingsRoute(
                     if (st.stage == ImportState.Stage.Reading) LinearProgressIndicator(progress = { st.progress }, Modifier.fillMaxWidth())
                     else LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                is ImportState.Done -> Text("Importado: ${st.meta.entryCount} verbetes.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
+                is ImportState.Done -> Text("Importado: ${plural(st.meta.entryCount, "verbete", "verbetes")}${if (st.meta.imageCount > 0) " e ${plural(st.meta.imageCount, "imagem", "imagens")}" else ""}.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
                 is ImportState.Failed -> Text(st.message, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error)
                 ImportState.Idle -> Unit
             }
         }
 
-        VirgilDivider(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md))
+        Spacer(Modifier.height(Spacing.md))
         SectionLabel("Importados")
         if (dictionaries.isEmpty()) {
             Text(
@@ -113,16 +119,25 @@ fun DictionarySettingsRoute(
                 style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
             )
+        } else {
+            SettingsGroup {
+                dictionaries.forEachIndexed { i, d ->
+                    if (i > 0) VirgilDivider()
+                    DictionaryRow(d, onToggle = { library.setEnabled(d.id, it) }, onRemove = { confirmRemove = d })
+                }
+            }
         }
-        dictionaries.forEach { d -> DictionaryRow(d, onToggle = { library.setEnabled(d.id, it) }, onRemove = { confirmRemove = d }) }
 
-        VirgilDivider(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md))
+        Spacer(Modifier.height(Spacing.xl))
+        SectionLabel("Como consultar")
         prefs?.dictionary?.let { dp ->
-            SwitchRow(
-                "Dicionário antes da IA",
-                "Para palavras com verbete, mostra só o dicionário (instantâneo, sem carregar o modelo). A tradução por IA no contexto fica a um toque.",
-                dp.dictionaryFirst,
-            ) { on -> scope.launch { prefsRepo.update { setDictionaryFirst(on) } } }
+            SettingsGroup {
+                SwitchRow(
+                    "Dicionário antes da IA",
+                    "Para palavras com verbete, mostra só o dicionário (instantâneo, sem carregar o modelo). A tradução por IA no contexto fica a um toque.",
+                    dp.dictionaryFirst, horizontalPadding = Spacing.lg,
+                ) { on -> scope.launch { prefsRepo.update { setDictionaryFirst(on) } } }
+            }
         }
     }
 
@@ -139,15 +154,20 @@ fun DictionarySettingsRoute(
 
 @Composable
 private fun DictionaryRow(d: DictionaryMeta, onToggle: (Boolean) -> Unit, onRemove: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = Spacing.lg, top = Spacing.md, bottom = Spacing.md, end = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(d.title.substringBefore(" / "), style = MaterialTheme.typography.titleSmall, color = Virgil.colors.textPrimary)
+            Text(d.title.substringBefore(" / "), style = MaterialTheme.typography.titleMedium, color = Virgil.colors.textPrimary)
             Text(
                 "${KindleLanguages.name(d.sourceLanguageId)} → ${KindleLanguages.name(d.targetLanguageId)}",
-                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+                style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.primary,
             )
             Text(
-                "%,d verbetes · %,d formas flexionadas · %.1f MB".format(d.entryCount, d.formCount, d.sizeBytes / 1_048_576.0),
+                buildString {
+                    append(plural(d.entryCount, "verbete", "verbetes"))
+                    if (d.formCount > 0) append(" · ${plural(d.formCount, "forma flexionada", "formas flexionadas")}")
+                    if (d.imageCount > 0) append(" · ${plural(d.imageCount, "imagem", "imagens")}")
+                    append(" · %.1f MB".format(d.sizeBytes / 1_048_576.0))
+                },
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             )
             if (d.sourceLanguage == null) {
@@ -157,7 +177,12 @@ private fun DictionaryRow(d: DictionaryMeta, onToggle: (Boolean) -> Unit, onRemo
                 )
             }
         }
-        Switch(checked = d.enabled, onCheckedChange = onToggle, enabled = d.sourceLanguage != null)
-        TextButton(onClick = onRemove) { Text("Remover") }
+        Switch(
+            checked = d.enabled, onCheckedChange = onToggle, enabled = d.sourceLanguage != null,
+            colors = SwitchDefaults.colors(checkedTrackColor = Virgil.colors.primary, checkedThumbColor = Virgil.colors.onPrimary),
+        )
+        IconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, "Remover ${d.title.substringBefore(" / ")}", tint = Virgil.colors.textSecondary) }
     }
 }
+
+private fun plural(n: Int, one: String, many: String) = "%,d %s".format(java.util.Locale("pt", "BR"), n, if (n == 1) one else many)
