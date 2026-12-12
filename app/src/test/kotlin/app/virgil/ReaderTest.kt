@@ -209,8 +209,45 @@ class ReaderTest {
         override fun speak(text: String, language: Language, rate: Float, voiceId: String?, id: String) {
             log += "fala:$text"; spoken += text to language; speaking.value = id
         }
+        val queues = mutableListOf<List<app.virgil.engine.speech.SpeechItem>>()
+        override fun speakQueue(items: List<app.virgil.engine.speech.SpeechItem>, language: Language, rate: Float, voiceId: String?) {
+            queues += items; log += "fila:${items.size}"; speaking.value = items.first().id
+        }
         override fun stop() { speaking.value = null }
         override fun shutdown() {}
+    }
+
+    @Test fun leituraDoCapituloEmVozAltaComecaNoBlocoVisivelEParaSemApagarNada() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        val speech = FakeSpeech(mutableListOf())
+        val vm = app.virgil.feature.reader.ReaderViewModel(
+            bookId, store, VocabularyRepository(db), PreferencesRepository(PreferencesStore(ctx)), EchoTranslator(), speech, null, null,
+        )
+        awaitMain { vm.state.value.doc != null }
+        // lendo desde o começo do capítulo
+        vm.readAloud()
+        val all = speech.queues.single()
+        assertThat(all).isNotEmpty()
+        assertThat(all.all { it.id.startsWith(app.virgil.feature.reader.READ_ALOUD) }).isTrue()
+        assertThat(all.map { it.text }).contains("Mr. Bennet replied that he had not.")
+        assertThat(vm.speaking.value).isEqualTo(all.first().id)
+        vm.stopReadAloud()
+        assertThat(vm.speaking.value).isNull()
+
+        // com um bloco posterior na tela, a leitura começa nele e os anteriores ficam de fora
+        val later = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
+        vm.onVisibleAt(later.start)
+        vm.readAloud()
+        val fromLater = speech.queues.last()
+        assertThat(fromLater.first().text).isEqualTo("Mr. Bennet replied that he had not.")
+        assertThat(fromLater.size).isLessThan(all.size)
+        assertThat(fromLater.first().id).isEqualTo("ra:${doc.blockIndexAt(later.start)}:0")
+        // parar a leitura não toca na fala de uma palavra (outro id)
+        speech.speaking.value = "0:1:5"
+        vm.stopReadAloud()
+        assertThat(speech.speaking.value).isEqualTo("0:1:5")
     }
 
     @Test fun traducaoApareceNoCartaoESalvaAutomaticamente() {

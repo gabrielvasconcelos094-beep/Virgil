@@ -86,7 +86,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.virgil.core.data.PreferencesRepository
 import app.virgil.core.data.VocabularyRepository
+import app.virgil.core.designsystem.component.ChipRow
+import app.virgil.core.designsystem.component.QuietChip
 import app.virgil.core.designsystem.component.ReadingControls
+import app.virgil.core.designsystem.component.SectionLabel
+import app.virgil.core.designsystem.component.SwitchRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
@@ -166,6 +173,7 @@ fun ReaderRoute(
         dictionary = dictionary,
         audio = audio,
         bookId = bookId,
+        appPrefs = p,
     )
 }
 
@@ -191,6 +199,7 @@ private fun ReaderScreen(
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     audio: ReaderAudio? = null,
     bookId: Long = 0,
+    appPrefs: app.virgil.core.model.AppPreferences = app.virgil.core.model.AppPreferences(),
 ) {
     val paged = mode == ReadingMode.Page
     var cardHeight by remember { mutableIntStateOf(0) }
@@ -358,9 +367,7 @@ private fun ReaderScreen(
             )
         }
         "type" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = Spacing.lg)) {
-                ReadingControls(reading, vm::setReading, theme, vm::setTheme)
-            }
+            ReadingSheet(reading, theme, appPrefs, vm)
         }
     }
 }
@@ -404,6 +411,43 @@ private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () 
             IconButton(onClick = onAudio) { Icon(Icons.Outlined.Headphones, "Áudio: ler em voz alta e áudio do capítulo", tint = if (audioActive) Virgil.colors.primary else Virgil.colors.textPrimary) }
             IconButton(onClick = onType) { Icon(Icons.Outlined.TextFields, "Tipografia e tema") }
             IconButton(onClick = onNext, enabled = !state.isLastChapter) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Próximo capítulo") }
+        }
+    }
+}
+
+/** Folha "Aa": Tema, Fonte e Leitura (como a tradução aparece ao tocar numa palavra). Cada linha altera uma preferência real. */
+@Composable
+private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.model.ThemeMode, prefs: app.virgil.core.model.AppPreferences, vm: ReaderViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(1) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Spacing.lg)) {
+        TabRow(
+            selectedTabIndex = tab, containerColor = Virgil.colors.surface, contentColor = Virgil.colors.primary,
+            indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab]), height = 2.dp, color = Virgil.colors.primary) },
+            divider = { VirgilDivider() },
+        ) {
+            Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Tema") })
+            Tab(tab == 1, onClick = { tab = 1 }, text = { Text("Fonte") })
+            Tab(tab == 2, onClick = { tab = 2 }, text = { Text("Leitura") })
+        }
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            when (tab) {
+                0 -> {
+                    SectionLabel("Aparência")
+                    ChipRow {
+                        listOf(app.virgil.core.model.ThemeMode.System to "Automático", app.virgil.core.model.ThemeMode.Light to "Claro", app.virgil.core.model.ThemeMode.Dark to "Escuro")
+                            .forEach { (m, l) -> QuietChip(l, theme == m) { vm.setTheme(m) } }
+                    }
+                }
+                1 -> ReadingControls(reading, vm::setReading)
+                else -> {
+                    SectionLabel("Tradução ao tocar numa palavra")
+                    ChipRow { app.virgil.core.model.WordTranslationSource.entries.forEach { s -> QuietChip(s.labelPt, prefs.wordSource == s) { vm.setWordSource(s) } } }
+                    Text(prefs.wordSource.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+                    SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
+                    ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
+                    SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
+                }
+            }
         }
     }
 }

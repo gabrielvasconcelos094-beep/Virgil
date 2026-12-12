@@ -27,6 +27,14 @@ import app.virgil.engine.tts.Wav
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -49,6 +57,7 @@ import java.util.zip.ZipOutputStream
 @Config(sdk = [36])
 class AudioTest {
     @get:Rule val tmp = TemporaryFolder()
+    @get:Rule val compose = androidx.compose.ui.test.junit4.createComposeRule()
     private lateinit var db: VirgilDatabase
     private lateinit var ctx: Context
     private lateinit var files: BookFiles
@@ -61,6 +70,7 @@ class AudioTest {
 
     @Before fun setUp(): Unit = runBlocking {
         ctx = ApplicationProvider.getApplicationContext()
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         db = VirgilDatabase.getInstance(ctx)
         files = BookFiles(File(ctx.filesDir, "books"))
         val epub = tmp.newFile("livre.epub").also(::writeEpub)
@@ -107,6 +117,56 @@ class AudioTest {
         val after = runBlocking { BookStore(db, files).let { s -> val b = db.books().get(bookId)!!; s.chapter(b, db.books().chapters(bookId)[0]).blocks.map { it.text } } }
         assertThat(after).isEqualTo(before)
         assertThat(runBlocking { db.books().chapters(bookId) }).hasSize(2)
+    }
+
+    @Test fun `tela de audios lista o audio e apagar pela interface preserva o capitulo`() {
+        ChapterAudioWorker.synthesizerOverride = { _, _, _ -> Tone() }
+        run(0)
+        val store = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
+        val row = runBlocking { store.find(bookId, 0, AudioEngine.System) }!!
+        val player = app.virgil.engine.audio.ChapterAudioPlayer()
+        compose.setContent {
+            app.virgil.core.designsystem.theme.VirgilTheme(app.virgil.core.model.ThemeMode.Light) {
+                app.virgil.feature.settings.AudioLibraryRoute(store, player, db, onBack = {})
+            }
+        }
+        compose.onNodeWithText("Chapitre premier").assertExists()
+        compose.onNodeWithText("Conte de test").assertExists()
+        compose.onNodeWithText("1 áudio", substring = true).assertExists()
+        compose.onNodeWithText("Apagar áudio").performClick()
+        compose.onNodeWithText("Apagar este áudio?").assertExists()
+        compose.onNodeWithText("Apagar").performClick()
+        compose.waitUntil(5_000) { runBlocking { store.library.first() }.isEmpty() }
+        assertThat(store.file(row).exists()).isFalse()
+        compose.onNodeWithText("Nenhum áudio gerado ainda", substring = true).assertExists()
+        // o capítulo continua lá
+        assertThat(runBlocking { db.books().chapters(bookId) }).hasSize(2)
+    }
+
+    @Test fun `tela de modelos separa instalados, disponiveis e exportar com vozes e aviso do italiano`() {
+        val store = app.virgil.engine.translation.ModelStore(ctx, db)
+        val voices = app.virgil.engine.audio.VoiceStore(tmp.newFolder("voz"))
+        val audio = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
+        val translator = object : app.virgil.engine.translation.Translator {
+            override val status = kotlinx.coroutines.flow.MutableStateFlow<app.virgil.engine.translation.EngineStatus>(app.virgil.engine.translation.EngineStatus.NoModel)
+            override fun translate(request: app.virgil.engine.translation.TranslationRequest) = kotlinx.coroutines.flow.emptyFlow<app.virgil.engine.translation.TranslationEvent>()
+            override fun release() {}
+        }
+        compose.setContent {
+            app.virgil.core.designsystem.theme.VirgilTheme(app.virgil.core.model.ThemeMode.Light) {
+                app.virgil.feature.settings.ModelsRoute(store, translator, voices, audio, onOpenAudioLibrary = {}, onBack = {})
+            }
+        }
+        compose.onNodeWithText("Modelos e armazenamento").assertExists()
+        compose.onNodeWithText("Nada instalado ainda", substring = true).assertExists()
+        compose.onNodeWithText("Disponíveis para baixar").assertExists()
+        app.virgil.engine.translation.ModelCatalog.all.forEach { compose.onNodeWithText(it.displayName).performScrollTo().assertExists() }
+        compose.onNodeWithText("Voz neural — Francês", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("Italiano: não existe voz neural", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("Exportar tudo para uma pasta").performScrollTo().assertIsNotEnabled()   // nada instalado
+        compose.onNodeWithText("Restaurar de uma pasta").performScrollTo().assertIsEnabled()
+        // baixar uma voz exige aceitar a licença (CC-BY-NC) antes
+        compose.onAllNodesWithText("Baixar", substring = true).filter(androidx.compose.ui.test.hasText("MB", substring = true)).onFirst().performScrollTo()
     }
 
     @Test fun `sem a voz neural instalada a geracao falha com orientacao clara`() {

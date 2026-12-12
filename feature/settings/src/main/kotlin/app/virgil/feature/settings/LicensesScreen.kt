@@ -33,6 +33,11 @@ private val Notices = listOf(
         "Wiktionary (en.wiktionary.org), colaboradores do Wiktionary; extraídas com wiktextract (Tatu Ylonen) e adaptadas (variante e formato).",
     ),
     Notice("Listas de frequência de palavras (wordfreq)", "Creative Commons BY-SA 4.0", "© Robyn Speer e colaboradores (dados), usadas na estimativa de dificuldade"),
+    Notice("ONNX Runtime", "MIT License", "© Microsoft Corporation, usado para executar as vozes neurais opcionais"),
+    Notice(
+        "Vozes neurais opcionais (MMS-TTS)", "Creative Commons BY-NC 4.0 (uso não comercial)",
+        "© Meta Platforms (facebook/mms-tts-*), convertidas para ONNX por Xenova. Baixadas só se você pedir; não fazem parte do aplicativo.",
+    ),
     Notice("llama.cpp / ggml", "MIT License", "© The ggml authors"),
     Notice("jsoup", "MIT License", "© Jonathan Hedley"),
     Notice("Android Jetpack (Compose, Room, DataStore, Navigation, Lifecycle)", "Apache License 2.0", "© The Android Open Source Project"),
