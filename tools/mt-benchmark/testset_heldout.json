@@ -1,0 +1,18 @@
+[
+ {"lang":"fr","sentence":"Ils se sont levés très tôt ce matin.","word":"levés","expected":["levantaram"],"lemma":["levantar"]},
+ {"lang":"fr","sentence":"Elle ne veut pas que nous partions.","word":"partions","expected":["partamos","saiamos","vamos embora"],"lemma":["partir","sair"]},
+ {"lang":"fr","sentence":"Les enfants ont fini leurs devoirs.","word":"fini","expected":["terminaram","acabaram"],"lemma":["terminar","acabar"]},
+ {"lang":"de","sentence":"Sie hat das Buch gestern gelesen.","word":"gelesen","expected":["leu"],"lemma":["ler"]},
+ {"lang":"de","sentence":"Ich rufe dich morgen an.","word":"rufe ... an","expected":["ligo","telefono"],"lemma":["ligar","telefonar"]},
+ {"lang":"de","sentence":"Die Kinder spielten den ganzen Tag draußen.","word":"spielten","expected":["brincaram","brincavam"],"lemma":["brincar"]},
+ {"lang":"es","sentence":"Nosotros hablábamos de política cuando llegó.","word":"hablábamos","expected":["falávamos","conversávamos"],"lemma":["falar","conversar"]},
+ {"lang":"es","sentence":"Ojalá que vengas a la fiesta.","word":"vengas","expected":["venha","venhas"],"lemma":["vir"]},
+ {"lang":"es","sentence":"Se me ha olvidado el paraguas.","word":"olvidado","expected":["esqueci","esquecido","esqueceu"],"lemma":["esquecer"]},
+ {"lang":"it","sentence":"Lei ha comprato un vestito nuovo.","word":"comprato","expected":["comprou"],"lemma":["comprar"]},
+ {"lang":"it","sentence":"Se avessi tempo, verrei con voi.","word":"verrei","expected":["viria"],"lemma":["vir"]},
+ {"lang":"it","sentence":"Mi sono svegliato tardi stamattina.","word":"svegliato","expected":["acordei"],"lemma":["acordar"]},
+ {"lang":"en","sentence":"He has been living in Lisbon since 2019.","word":"has been living","expected":["mora","vive","morando","vivendo"],"lemma":[]},
+ {"lang":"en","sentence":"If I were you, I would call her.","word":"would call","expected":["ligaria","chamaria","telefonaria"],"lemma":["ligar","chamar"]},
+ {"lang":"en","sentence":"The children were given new books.","word":"were given","expected":["receberam","ganharam","foram dados","foram entregues"],"lemma":[]},
+ {"lang":"en","sentence":"She gave up smoking last year.","word":"gave up","expected":["parou","desistiu","deixou"],"lemma":["desistir","parar"]}
+]

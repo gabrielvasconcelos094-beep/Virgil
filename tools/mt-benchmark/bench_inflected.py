@@ -68,7 +68,11 @@ def main():
     ap.add_argument("--server", required=True)
     ap.add_argument("--model", action="append", required=True, help="nome:familia=caminho.gguf")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--cases", help="JSON com outra lista de casos (ex.: testset_heldout.json)")
     a = ap.parse_args()
+    global CASES
+    if a.cases:
+        CASES = json.load(open(a.cases, encoding="utf-8"))
     result = {}
     for spec in a.model:
         nf, path = spec.split("=", 1)

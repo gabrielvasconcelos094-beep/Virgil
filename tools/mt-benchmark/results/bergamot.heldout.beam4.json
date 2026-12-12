@@ -1,0 +1,251 @@
+{
+ "cases": [
+  {
+   "lang": "fr",
+   "sentence": "Ils se sont levés très tôt ce matin.",
+   "word": "levés",
+   "target": "Se levantaram muito cedo hoje de manhã.",
+   "extracted": "Se levantaram",
+   "expected": [
+    "levantaram"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 3,
+   "seconds": 0.665
+  },
+  {
+   "lang": "fr",
+   "sentence": "Elle ne veut pas que nous partions.",
+   "word": "partions",
+   "target": "Ela não quer que vamos embora.",
+   "extracted": "quer que vamos",
+   "expected": [
+    "partamos",
+    "saiamos",
+    "vamos embora"
+   ],
+   "in_sentence": true,
+   "extracted_ok": false,
+   "aligned_tokens_found": 2,
+   "seconds": 0.033
+  },
+  {
+   "lang": "fr",
+   "sentence": "Les enfants ont fini leurs devoirs.",
+   "word": "fini",
+   "target": "As crianças terminaram a lição de casa.",
+   "extracted": "terminaram",
+   "expected": [
+    "terminaram",
+    "acabaram"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.033
+  },
+  {
+   "lang": "de",
+   "sentence": "Sie hat das Buch gestern gelesen.",
+   "word": "gelesen",
+   "target": "Ela leu ontem o livro.",
+   "extracted": "leu",
+   "expected": [
+    "leu"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.318
+  },
+  {
+   "lang": "de",
+   "sentence": "Ich rufe dich morgen an.",
+   "word": "rufe ... an",
+   "target": "Eu ligo-te amanhã.",
+   "extracted": "Eu",
+   "expected": [
+    "ligo",
+    "telefono"
+   ],
+   "in_sentence": true,
+   "extracted_ok": false,
+   "aligned_tokens_found": 3,
+   "seconds": 0.03
+  },
+  {
+   "lang": "de",
+   "sentence": "Die Kinder spielten den ganzen Tag draußen.",
+   "word": "spielten",
+   "target": "As crianças brincavam fora durante todo o dia.",
+   "extracted": "crianças",
+   "expected": [
+    "brincaram",
+    "brincavam"
+   ],
+   "in_sentence": true,
+   "extracted_ok": false,
+   "aligned_tokens_found": 2,
+   "seconds": 0.04
+  },
+  {
+   "lang": "es",
+   "sentence": "Nosotros hablábamos de política cuando llegó.",
+   "word": "hablábamos",
+   "target": "Conversamos sobre política quando ele chegou.",
+   "extracted": "Conversamos",
+   "expected": [
+    "falávamos",
+    "conversávamos"
+   ],
+   "in_sentence": false,
+   "extracted_ok": false,
+   "aligned_tokens_found": 3,
+   "seconds": 0.324
+  },
+  {
+   "lang": "es",
+   "sentence": "Ojalá que vengas a la fiesta.",
+   "word": "vengas",
+   "target": "Espero que venha à festa.",
+   "extracted": "que venha à",
+   "expected": [
+    "venha",
+    "venhas"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.033
+  },
+  {
+   "lang": "es",
+   "sentence": "Se me ha olvidado el paraguas.",
+   "word": "olvidado",
+   "target": "Esqueci o guarda-chuva.",
+   "extracted": "Esqueci",
+   "expected": [
+    "esqueci",
+    "esquecido",
+    "esqueceu"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.036
+  },
+  {
+   "lang": "it",
+   "sentence": "Lei ha comprato un vestito nuovo.",
+   "word": "comprato",
+   "target": "Você comprou um vestido novo.",
+   "extracted": "Você comprou",
+   "expected": [
+    "comprou"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.318
+  },
+  {
+   "lang": "it",
+   "sentence": "Se avessi tempo, verrei con voi.",
+   "word": "verrei",
+   "target": "Se eu tivesse tempo, viria contigo.",
+   "extracted": "viria",
+   "expected": [
+    "viria"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.038
+  },
+  {
+   "lang": "it",
+   "sentence": "Mi sono svegliato tardi stamattina.",
+   "word": "svegliato",
+   "target": "Acordei tarde esta manhã.",
+   "extracted": "Acordei",
+   "expected": [
+    "acordei"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.031
+  },
+  {
+   "lang": "en",
+   "sentence": "He has been living in Lisbon since 2019.",
+   "word": "has been living",
+   "target": "Vive em Lisboa desde 2019.",
+   "extracted": "Vive",
+   "expected": [
+    "mora",
+    "vive",
+    "morando",
+    "vivendo"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 3,
+   "seconds": 0.016
+  },
+  {
+   "lang": "en",
+   "sentence": "If I were you, I would call her.",
+   "word": "would call",
+   "target": "Se eu fosse a ti, ligar-lhe-ia.",
+   "extracted": "ti ligar-lhe-ia",
+   "expected": [
+    "ligaria",
+    "chamaria",
+    "telefonaria"
+   ],
+   "in_sentence": false,
+   "extracted_ok": false,
+   "aligned_tokens_found": 2,
+   "seconds": 0.022
+  },
+  {
+   "lang": "en",
+   "sentence": "The children were given new books.",
+   "word": "were given",
+   "target": "As crianças receberam novos livros.",
+   "extracted": "receberam",
+   "expected": [
+    "receberam",
+    "ganharam",
+    "foram dados",
+    "foram entregues"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.013
+  },
+  {
+   "lang": "en",
+   "sentence": "She gave up smoking last year.",
+   "word": "gave up",
+   "target": "Ela desistiu de fumar no ano passado.",
+   "extracted": "desistiu",
+   "expected": [
+    "parou",
+    "desistiu",
+    "deixou"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.019
+  }
+ ],
+ "in_sentence": 14,
+ "extracted": 11,
+ "n": 16,
+ "seconds": 1.969
+}

@@ -1,0 +1,190 @@
+{
+ "cases": [
+  {
+   "lang": "fr",
+   "sentence": "Hier, je suis allé au marché avec ma sœur.",
+   "word": "allé",
+   "target": "Ontem fui ao mercado com a minha irmã.",
+   "extracted": "fui",
+   "expected": [
+    "fui"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.618
+  },
+  {
+   "lang": "fr",
+   "sentence": "Elle a mangé toute la tarte avant le dîner.",
+   "word": "mangé",
+   "target": "Ela comeu a tarte toda antes do jantar.",
+   "extracted": "comeu",
+   "expected": [
+    "comeu"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.038
+  },
+  {
+   "lang": "fr",
+   "sentence": "Nous aurions voulu rester plus longtemps.",
+   "word": "voulu",
+   "target": "Gostaríamos de ficar mais tempo.",
+   "extracted": "Gostaríamos",
+   "expected": [
+    "quisemos",
+    "querido",
+    "queríamos",
+    "gostaríamos"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.032
+  },
+  {
+   "lang": "de",
+   "sentence": "Er steht jeden Morgen um sechs Uhr auf.",
+   "word": "steht ... auf",
+   "target": "Ele levanta-se às seis todas as manhãs.",
+   "extracted": "levanta-se",
+   "expected": [
+    "levanta",
+    "acorda"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.34
+  },
+  {
+   "lang": "de",
+   "sentence": "Wir haben gestern lange geschlafen.",
+   "word": "geschlafen",
+   "target": "Dormimos durante muito tempo ontem.",
+   "extracted": "Dormimos",
+   "expected": [
+    "dormimos"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 3,
+   "seconds": 0.026
+  },
+  {
+   "lang": "es",
+   "sentence": "Ayer me lo dijeron en la oficina.",
+   "word": "dijeron",
+   "target": "Foi-me dito ontem no escritório.",
+   "extracted": "Foi-me dito",
+   "expected": [
+    "disseram"
+   ],
+   "in_sentence": false,
+   "extracted_ok": false,
+   "aligned_tokens_found": 1,
+   "seconds": 0.308
+  },
+  {
+   "lang": "es",
+   "sentence": "Quiero dártelo mañana, si puedo.",
+   "word": "dártelo",
+   "target": "Quero dar-to amanhã, se puder.",
+   "extracted": "dar-to",
+   "expected": [
+    "dar",
+    "dar-lhe",
+    "dar para você",
+    "dar a você",
+    "te dar"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 4,
+   "seconds": 0.042
+  },
+  {
+   "lang": "it",
+   "sentence": "Ieri sono andati al mare con gli amici.",
+   "word": "andati",
+   "target": "Ontem eles foram para a praia com amigos.",
+   "extracted": "eles foram",
+   "expected": [
+    "foram"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 1,
+   "seconds": 0.313
+  },
+  {
+   "lang": "it",
+   "sentence": "Non me l'ha detto nessuno.",
+   "word": "detto",
+   "target": "Ninguém me contou.",
+   "extracted": "contou",
+   "expected": [
+    "disse",
+    "dito"
+   ],
+   "in_sentence": false,
+   "extracted_ok": false,
+   "aligned_tokens_found": 1,
+   "seconds": 0.019
+  },
+  {
+   "lang": "en",
+   "sentence": "The plane took off an hour late.",
+   "word": "took off",
+   "target": "O avião decolou uma hora de atraso.",
+   "extracted": "decolou",
+   "expected": [
+    "decolou"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 2,
+   "seconds": 0.015
+  },
+  {
+   "lang": "en",
+   "sentence": "She had been working there for years.",
+   "word": "had been working",
+   "target": "Trabalhava lá há anos.",
+   "extracted": "Trabalhava há",
+   "expected": [
+    "trabalhava",
+    "vinha trabalhando",
+    "estava trabalhando",
+    "havia trabalhado",
+    "tinha trabalhado"
+   ],
+   "in_sentence": true,
+   "extracted_ok": true,
+   "aligned_tokens_found": 3,
+   "seconds": 0.011
+  },
+  {
+   "lang": "en",
+   "sentence": "They were laughing at the joke.",
+   "word": "laughing",
+   "target": "Estavam a rir-se da piada.",
+   "extracted": "rir-se",
+   "expected": [
+    "riam",
+    "rindo"
+   ],
+   "in_sentence": false,
+   "extracted_ok": false,
+   "aligned_tokens_found": 2,
+   "seconds": 0.014
+  }
+ ],
+ "in_sentence": 9,
+ "extracted": 9,
+ "n": 12,
+ "seconds": 1.776
+}

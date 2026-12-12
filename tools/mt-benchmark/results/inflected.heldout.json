@@ -1,0 +1,208 @@
+{
+ "tgemma4b/flexionada": {
+  "acertos": 11,
+  "total": 16,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "levés",
+    "out": "levantaram-se",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "partions",
+    "out": "partions",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "fini",
+    "out": "concluíram",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "gelesen",
+    "out": "lê",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "rufe ... an",
+    "out": "Ligo para você",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "spielten",
+    "out": "brincavam",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "hablábamos",
+    "out": "estávamos falando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "vengas",
+    "out": "venha",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "olvidado",
+    "out": "esquecido",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "comprato",
+    "out": "comprado",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "verrei",
+    "out": "Eu viria",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "svegliato",
+    "out": "acordei",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "has been living",
+    "out": "tem estado a viver",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "would call",
+    "out": "eu a ligaria",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "were given",
+    "out": "foram dados",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "gave up",
+    "out": "parou de fumar",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ },
+ "tgemma4b/exemplos": {
+  "acertos": 10,
+  "total": 16,
+  "lema": 0,
+  "rows": [
+   {
+    "word": "levés",
+    "out": "acordaram muito cedo",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "partions",
+    "out": "que nós saímos",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "fini",
+    "out": "os filhos terminaram seus trabalhos",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "gelesen",
+    "out": "ela leu",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "rufe ... an",
+    "out": "ligarei",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "spielten",
+    "out": "as crianças brincaram o dia inteiro lá fora",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "hablábamos",
+    "out": "estávamos falando",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "vengas",
+    "out": "Espero que venha à festa.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "olvidado",
+    "out": "Es esqueci o guarda-chuva.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "comprato",
+    "out": "ela comprou",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "verrei",
+    "out": "Se eu tivesse tempo, viria com vocês.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "svegliato",
+    "out": "acordei",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "has been living",
+    "out": "Sentence: He has been living in Lisbon since 2019. |",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "would call",
+    "out": "Se eu fosse você, ligaria para ela.",
+    "ok": true,
+    "lemma": false
+   },
+   {
+    "word": "were given",
+    "out": "os livros",
+    "ok": false,
+    "lemma": false
+   },
+   {
+    "word": "gave up",
+    "out": "parou de fumar",
+    "ok": true,
+    "lemma": false
+   }
+  ]
+ }
+}
