@@ -149,15 +149,7 @@ fun SettingsScreen(
         Divider()
         SectionLabel("Tradução ao tocar numa palavra")
         Text(
-            "De onde vem a tradução curta da palavra. Os verbetes dos dicionários aparecem no cartão em qualquer opção.",
-            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
-            modifier = Modifier.padding(horizontal = Spacing.screen),
-        )
-        ChipRow {
-            WordTranslationSource.entries.forEach { src -> QuietChip(src.labelPt, prefs.wordSource == src) { onWordSource(src) } }
-        }
-        Text(
-            prefs.wordSource.hintPt,
+            "Ao tocar numa palavra, a IA do aparelho traduz na hora, pelo contexto da frase. Os verbetes dos dicionários importados aparecem abaixo, no cartão.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen),
         )

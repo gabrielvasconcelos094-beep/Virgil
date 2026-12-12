@@ -13,9 +13,9 @@ class WordTranslationSourceTest {
         assertThat(WordTranslationSource.Ai.plan(hasEntry = false, aiReady = true)).isEqualTo(WordPlan.RunAi)
     }
 
-    @Test fun `IA sem modelo usa o verbete se existir`() {
-        assertThat(WordTranslationSource.Ai.plan(hasEntry = true, aiReady = false)).isEqualTo(WordPlan.UseDictionary)
-        assertThat(WordTranslationSource.Ai.plan(hasEntry = false, aiReady = false)).isEqualTo(WordPlan.RunAi) // mostra "sem modelo"
+    @Test fun `IA sempre roda sozinha ao tocar, mesmo sem modelo (o cartao avisa)`() {
+        assertThat(WordTranslationSource.Ai.plan(hasEntry = true, aiReady = false)).isEqualTo(WordPlan.RunAi)
+        assertThat(WordTranslationSource.Ai.plan(hasEntry = false, aiReady = false)).isEqualTo(WordPlan.RunAi)
     }
 
     @Test fun `dicionario nunca chama a IA sozinho`() {

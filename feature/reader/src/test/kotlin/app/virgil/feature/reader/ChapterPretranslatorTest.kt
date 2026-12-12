@@ -1,0 +1,78 @@
+package app.virgil.feature.reader
+
+import app.virgil.core.model.Language
+import app.virgil.core.model.SelectionKind
+import app.virgil.engine.books.model.Block
+import app.virgil.engine.books.model.BlockType
+import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.translation.EngineStatus
+import app.virgil.engine.translation.TranslationEvent
+import app.virgil.engine.translation.TranslationRequest
+import app.virgil.engine.translation.Translator
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+
+class ChapterPretranslatorTest {
+    private val doc = ChapterDoc(
+        0, "T", listOf(
+            Block(BlockType.Heading, 0, "Chapter One"),
+            Block(BlockType.Paragraph, 12, "They talked for a while. It was late."),
+            Block(BlockType.Image, 50, ""),
+            Block(BlockType.Paragraph, 51, "Nobody came."),
+        ),
+    )
+
+    private class Fake(val fail: String? = null) : Translator {
+        override val status = MutableStateFlow<EngineStatus>(EngineStatus.Idle(app.virgil.engine.translation.ModelCatalog.TranslateGemma4B))
+        val seen = java.util.Collections.synchronizedList(mutableListOf<TranslationRequest>())
+        override fun translate(request: TranslationRequest) = flow {
+            seen += request
+            emit(TranslationEvent.Started)
+            if (request.text == fail) emit(TranslationEvent.Failed("falhou")) else emit(TranslationEvent.Done("pt:" + request.text, false, 1))
+        }
+        override fun release() {}
+    }
+
+    private fun waitDone(p: ChapterPretranslator) {
+        val end = System.currentTimeMillis() + 10_000
+        while (p.state.value.running) { check(System.currentTimeMillis() < end); Thread.sleep(10) }
+    }
+
+    @Test fun traduzFrasesEPalavrasComOContextoDaFraseEMesmoPedidoDoToque() {
+        val t = Fake(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.start(1, 0, Language.EN_GB, doc)
+        waitDone(p)
+        assertThat(p.state.value.finished).isTrue()
+        assertThat(p.state.value.done).isEqualTo(p.state.value.total)
+        val words = t.seen.filter { it.kind == SelectionKind.Word }
+        // "talked" é pedido com a frase inteira como contexto: igual ao pedido feito ao tocar na palavra
+        assertThat(words.single { it.text == "talked" }.context).isEqualTo("They talked for a while.")
+        assertThat(words.single { it.text == "Nobody" }.context).isEqualTo("Nobody came.")
+        assertThat(t.seen.filter { it.kind == SelectionKind.Sentence }.map { it.text })
+            .containsExactly("Chapter One", "They talked for a while.", "It was late.", "Nobody came.").inOrder()
+        assertThat(words.none { it.text.length < 3 }).isTrue()       // "a" fica de fora
+    }
+
+    @Test fun comecaDoBlocoPedidoEParaNoErro() {
+        val t = Fake(fail = "late"); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.start(1, 0, Language.EN_GB, doc, fromBlock = 1)
+        waitDone(p)
+        assertThat(t.seen.none { it.text == "Chapter One" }).isTrue()
+        assertThat(p.state.value.error).isEqualTo("falhou")
+        assertThat(p.state.value.finished).isFalse()
+    }
+
+    @Test fun semModeloAvisaEmVezDeFingir() {
+        val t = Fake(); t.status.value = EngineStatus.NoModel
+        val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        p.start(1, 0, Language.EN_GB, doc)
+        assertThat(p.state.value.running).isFalse()
+        assertThat(p.state.value.error).contains("modelo")
+        assertThat(t.seen).isEmpty()
+    }
+}

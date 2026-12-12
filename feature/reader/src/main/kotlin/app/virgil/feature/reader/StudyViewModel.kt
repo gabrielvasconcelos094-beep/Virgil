@@ -366,7 +366,7 @@ class StudyViewModel(
         }
         dictJob?.cancel()
         val language = opened?.language ?: Language.EN_GB
-        val source = prefs.value?.wordSource ?: WordTranslationSource.Ai
+        val source = WordTranslationSource.Ai   // sempre a IA, sem outro toque
         val available = engineAvailable()
         if (source != WordTranslationSource.Ai) {
             _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }

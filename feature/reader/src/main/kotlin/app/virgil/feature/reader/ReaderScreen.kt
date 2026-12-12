@@ -98,6 +98,7 @@ import app.virgil.core.designsystem.component.VirgilDivider
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.designsystem.theme.VirgilFonts
+import app.virgil.core.designsystem.component.TonalButton
 import app.virgil.core.model.ReadingMode
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.engine.books.BookStore
@@ -121,6 +122,7 @@ fun ReaderRoute(
     ipa: app.virgil.engine.speech.IpaSource? = null,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     audio: ReaderAudio? = null,
+    pretranslator: ChapterPretranslator? = null,
     /** Troca o modo de leitura na posição atual (capítulo, offset). Quem navega também grava a preferência. */
     onSwitchMode: ((ReadingMode, Int, Int) -> Unit)? = null,
 ) {
@@ -173,6 +175,7 @@ fun ReaderRoute(
         modes = if (onSwitchMode != null) OfferedModes else OfferedModes.filter { it == ReadingMode.Scroll || it == ReadingMode.Page },
         dictionary = dictionary,
         audio = audio,
+        pretranslator = pretranslator,
         bookId = bookId,
         appPrefs = p,
     )
@@ -199,6 +202,7 @@ private fun ReaderScreen(
     modes: List<ReadingMode> = OfferedModes,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     audio: ReaderAudio? = null,
+    pretranslator: ChapterPretranslator? = null,
     bookId: Long = 0,
     appPrefs: app.virgil.core.model.AppPreferences = app.virgil.core.model.AppPreferences(),
 ) {
@@ -371,7 +375,7 @@ private fun ReaderScreen(
             )
         }
         "type" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
-            ReadingSheet(reading, theme, appPrefs, vm)
+            ReadingSheet(reading, theme, appPrefs, vm, pretranslator, bookId, state)
         }
     }
 }
@@ -421,7 +425,7 @@ private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () 
 
 /** Folha "Aa": Tema, Fonte e Leitura (como a tradução aparece ao tocar numa palavra). Cada linha altera uma preferência real. */
 @Composable
-private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.model.ThemeMode, prefs: app.virgil.core.model.AppPreferences, vm: ReaderViewModel) {
+private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.model.ThemeMode, prefs: app.virgil.core.model.AppPreferences, vm: ReaderViewModel, pretranslator: ChapterPretranslator?, bookId: Long, state: ReaderUiState) {
     var tab by rememberSaveable { mutableIntStateOf(1) }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Spacing.lg)) {
         TabRow(
@@ -441,9 +445,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {
-                    SectionLabel("Tradução ao tocar numa palavra")
-                    ChipRow { app.virgil.core.model.WordTranslationSource.entries.forEach { s -> QuietChip(s.labelPt, prefs.wordSource == s) { vm.setWordSource(s) } } }
-                    Text(prefs.wordSource.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm)
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
@@ -515,4 +517,38 @@ internal fun openVoiceInstall(context: android.content.Context) {
     val install = android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     val settings = android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(install) }.recoverCatching { context.startActivity(settings) }
+}
+
+/** "Traduzir o capítulo agora": deixa no cache a tradução de cada frase e palavra, para tocar só mostrar. */
+@Composable
+private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel) {
+    val st by p.state.collectAsStateWithLifecycle()
+    val doc = state.doc
+    val language = state.language
+    val mine = st.bookId == bookId && st.chapterIndex == state.chapterIndex
+    SectionLabel("Tradução do capítulo")
+    Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            "Traduz de uma vez as frases e as palavras deste capítulo, a partir de onde você está. Depois, tocar numa palavra só mostra o resultado, sem esperar o modelo. Demora e usa bateria; funciona com o app aberto.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+        )
+        if (mine && st.running) {
+            androidx.compose.material3.LinearProgressIndicator(progress = { st.fraction }, modifier = Modifier.fillMaxWidth(), color = Virgil.colors.primary)
+            Text("${st.done} de ${st.total} itens", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary)
+            TonalButton("Parar", onClick = p::cancel, compact = true)
+        } else {
+            if (mine && st.finished) Text("Capítulo traduzido: ${st.total} itens prontos.", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary)
+            if (mine && st.error != null) Text(st.error!!, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error)
+            TonalButton(
+                if (mine && st.done > 0 && !st.finished) "Continuar a traduzir o capítulo" else "Traduzir este capítulo agora",
+                onClick = {
+                    if (doc != null && language != null) {
+                        val from = vm.currentPosition()?.let { (_, o) -> doc.blocks.indexOfLast { it.start <= o }.coerceAtLeast(0) } ?: 0
+                        p.start(bookId, state.chapterIndex, language, doc, from)
+                    }
+                },
+                enabled = doc != null && language != null, compact = true,
+            )
+        }
+    }
 }

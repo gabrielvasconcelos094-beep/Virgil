@@ -51,6 +51,7 @@ class AppContainer(context: Context) {
     }
     /** Vozes neurais opcionais baixadas pelo usuário (files/voices). */
     val voices by lazy { app.virgil.engine.audio.VoiceStore.of(java.io.File(appContext.filesDir, "voices")) }
+    val pretranslator by lazy { app.virgil.feature.reader.ChapterPretranslator(translator, appScope) }
     val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }
     /** Escopo de longa duração para tarefas do app (agendamento de análises). */

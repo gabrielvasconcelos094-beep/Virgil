@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -318,14 +319,8 @@ class ReaderTest {
         return lib
     }
 
-    /**
-     * Dicionário importado no leitor:
-     *  - fonte da palavra = Dicionário (a padrão é a IA);
-     *  - "replied" só tem dedução aproximada → o rótulo "forma base provável" aparece e o modelo NÃO roda;
-     *  - "Bennet" tem verbete exato → o modelo NÃO roda; a ficha guarda as traduções marcadas do dicionário;
-     *    "Traduzir no contexto (IA)" roda o modelo e SUBSTITUI a tradução na mesma ficha (sem duplicar).
-     */
-    @Test fun dicionarioImportadoResponderAntesDaIA() {
+    /** Dicionário importado no leitor: um toque na palavra traduz pela IA sozinho e o verbete aparece abaixo da tradução. */
+    @Test fun tocarNaPalavraTraduzSozinhoEMostraOVerbete() {
         val log = java.util.Collections.synchronizedList(mutableListOf<String>())
         val fake = object : Translator by FakeTranslator() {
             override fun translate(request: TranslationRequest) = flow {
@@ -335,7 +330,6 @@ class ReaderTest {
             }
         }
         val lib = miniLibrary()
-        runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -352,61 +346,14 @@ class ReaderTest {
         compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.42f, height / 2f))
         }
+        // um toque basta: a IA traduz sozinha (sem botão) e o verbete aparece abaixo
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu-ia").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("reply v. responder; n. resposta").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("forma base provável (deduzida, não consta no dicionário)").assertIsDisplayed()
-        assertThat(log).isEmpty()                                     // fonte "Dicionário": o verbete deduzido responde, o modelo não roda
+        assertThat(log).containsExactly("traducao:replied")
+        compose.onAllNodesWithText("Traduzir no contexto (IA)").assertCountEquals(0)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-aproximado.png")
-
-        log.clear()
-        compose.onAllNodesWithText("Mr. Bennet replied that he had not.")[0].performTouchInput {
-            click(androidx.compose.ui.geometry.Offset(width * 0.18f, height / 2f))
-        }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Bennet [ˈbɛnɪt] n. sobrenome; família Bennet").assertIsDisplayed()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario.png")
-        assertThat(log).isEmpty()                                     // verbete exato → modelo não chamado
         fun rows() = runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }
-        compose.waitUntil(5_000) { rows().size == 2 }
-        assertThat(rows().first { it.term == "Bennet" }.translation).isEqualTo("sobrenome; família Bennet")
-
-        compose.onNodeWithText("Traduzir no contexto (IA)").performTouchInput { click() }
-        awaitMain { rows().first { it.term == "Bennet" }.translation == "respondeu-ia" }
-        assertThat(log).containsExactly("traducao:Bennet")
-        assertThat(rows()).hasSize(2)                                  // a mesma ficha foi atualizada
-        assertThat(rows().first { it.term == "Bennet" }.lookup_count).isEqualTo(1)
-        lib.close()
-    }
-
-    /** Modo Frase com dicionário: palavra com verbete → Skipped, o modelo só traduz a unidade, e a unidade retoma. */
-    @Test fun modoFraseComDicionario() {
-        val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val store = BookStore(db, files)
-        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
-        val block = doc.blocks.first { it.text == "Mr. Bennet replied that he had not." }
-        val tr = EchoTranslator()
-        val lib = miniLibrary()
-        runBlocking { PreferencesStore(ctx).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
-        val vm = app.virgil.feature.reader.StudyViewModel(
-            bookId, app.virgil.feature.reader.StudyMode.Sentence, 0, block.start, store, VocabularyRepository(db),
-            PreferencesRepository(PreferencesStore(ctx)), tr, null, null, lib,
-        )
-        awaitMain { vm.state.value.unit?.text == "Mr. Bennet replied that he had not." }
-        awaitMain { vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
-        val before = tr.requests.map { it.text }.toList()
-        vm.tapWord(4)                                                   // "Bennet"
-        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
-        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
-        assertThat(vm.state.value.lookup!!.dictionary.single().headword).isEqualTo("Bennet")
-        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
-        assertThat(tr.requests.map { it.text }).containsAtLeastElementsIn(before)
-        vm.closeLookup()
-        awaitMain { vm.state.value.lookup == null && vm.state.value.translation is app.virgil.feature.reader.TranslationUi.Ready }
-        // IA sob demanda
-        vm.tapWord(4)
-        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
-        vm.translateInContext()
-        awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready }
-        assertThat(tr.requests.count { it.kind == app.virgil.core.model.SelectionKind.Word }).isEqualTo(1)
+        compose.waitUntil(5_000) { rows().any { it.translation == "respondeu-ia" } }
         lib.close()
     }
 
@@ -439,37 +386,6 @@ class ReaderTest {
         lib.close()
     }
 
-    /** "Desligada": nada é traduzido sozinho (nem com verbete, nem sem), e o botão manual continua funcionando. */
-    @Test fun fonteDaPalavraDesligadaNaoChamaIa() {
-        val tr = EchoTranslator()
-        val lib = miniLibrary()
-        val vm = studyVm(tr, lib, app.virgil.core.model.WordTranslationSource.Off)
-        vm.tapWord(4)
-        awaitMain { vm.state.value.lookup?.dictionary?.isNotEmpty() == true }
-        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
-        vm.closeLookup()
-        vm.tapWord(0)                                                   // "Mr": sem verbete
-        Thread.sleep(300); org.robolectric.shadows.ShadowLooper.idleMainLooper()
-        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
-        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
-        vm.translateInContext()
-        awaitMain { vm.state.value.lookup?.translation is app.virgil.feature.reader.TranslationUi.Ready }
-        assertThat(tr.requests.count { it.kind == app.virgil.core.model.SelectionKind.Word }).isEqualTo(1)
-        lib.close()
-    }
-
-    /** "Dicionário": sem verbete, nada é traduzido sozinho. */
-    @Test fun fonteDaPalavraDicionarioSemVerbeteNaoChamaIa() {
-        val tr = EchoTranslator()
-        val lib = miniLibrary()
-        val vm = studyVm(tr, lib, app.virgil.core.model.WordTranslationSource.Dictionary)
-        vm.tapWord(0)                                                   // "Mr": sem verbete exato
-        Thread.sleep(300); org.robolectric.shadows.ShadowLooper.idleMainLooper()
-        assertThat(vm.state.value.lookup!!.translation).isEqualTo(app.virgil.feature.reader.TranslationUi.Skipped)
-        assertThat(tr.requests.filter { it.kind == app.virgil.core.model.SelectionKind.Word }).isEmpty()
-        lib.close()
-    }
-
     private fun figure(w: Int, h: Int, glyph: Boolean): ByteArray {
         val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
@@ -497,7 +413,6 @@ class ReaderTest {
         runBlocking { lib.import("img.mobi") { java.io.ByteArrayInputStream(bytes) } }
         assertThat(lib.dictionaries.value.single().imageCount).isEqualTo(2)
         runBlocking { PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())).update { setTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) } }
-        runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordSource(app.virgil.core.model.WordTranslationSource.Dictionary) }
         compose.setContent {
             VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -514,7 +429,7 @@ class ReaderTest {
         compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.18f, height / 2f))
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1500)                                                  // tradução e verbete chegam por fluxos assíncronos
         compose.waitForIdle()
         Thread.sleep(500); compose.waitForIdle()                         // decodificação das imagens (fora da thread principal)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-imagens-${if (dark) "escuro" else "claro"}.png")

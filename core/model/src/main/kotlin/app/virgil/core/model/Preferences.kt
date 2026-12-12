@@ -103,7 +103,7 @@ enum class WordTranslationSource(val labelPt: String, val hintPt: String) {
 
     /** O que fazer ao tocar numa palavra. [hasEntry]: há verbete (inclusive o deduzido pela forma base, que o cartão rotula como tal); [aiReady]: há modelo de tradução utilizável. */
     fun plan(hasEntry: Boolean, aiReady: Boolean): WordPlan = when (this) {
-        Ai -> if (aiReady || !hasEntry) WordPlan.RunAi else WordPlan.UseDictionary // sem modelo, o verbete é melhor que nada
+        Ai -> WordPlan.RunAi   // sempre: sem modelo o cartão avisa, em vez de pedir outro toque
         Dictionary -> if (hasEntry) WordPlan.UseDictionary else WordPlan.Nothing
         Off -> WordPlan.Nothing
     }

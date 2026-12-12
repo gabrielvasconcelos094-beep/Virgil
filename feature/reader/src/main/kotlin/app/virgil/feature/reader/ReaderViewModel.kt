@@ -402,7 +402,8 @@ class ReaderViewModel(
         }
         dictJob?.cancel()
         val language = opened?.language ?: Language.EN_GB
-        val source = prefs.value?.wordSource ?: WordTranslationSource.Ai
+        // A palavra tocada é sempre traduzida pela IA no contexto, sem outro toque (o texto do dicionário não vira tradução).
+        val source = WordTranslationSource.Ai
         val isWord = translate && sel.kind == SelectionKind.Word
         val hasDictionary = isWord && dictionary?.hasDictionaryFor(language) == true
         // A fonte da nota só vale para palavras soltas; expressões, frases e parágrafos seguem para a IA como antes.
