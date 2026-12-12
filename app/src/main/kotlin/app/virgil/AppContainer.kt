@@ -17,6 +17,7 @@ import app.virgil.engine.analysis.BookInsights
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import app.virgil.engine.translation.LocalTranslationEngine
 import app.virgil.engine.translation.ModelStore
 
@@ -42,9 +43,14 @@ class AppContainer(context: Context) {
     val imports by lazy { ImportController(appContext) }
     val models by lazy { ModelStore(appContext, database) }
     /** Áudios de capítulo gerados (arquivos em files/audio + tabela chapter_audio). */
-    val audioStore by lazy { app.virgil.engine.audio.ChapterAudioStore(database, java.io.File(appContext.filesDir, "audio")) }
+    val audioStore by lazy {
+        app.virgil.engine.audio.ChapterAudioStore(database, java.io.File(appContext.filesDir, "audio")).also { store ->
+            // Depois de reinstalar com o backup do Android, o banco volta mas os arquivos de áudio não: limpa as linhas órfãs.
+            appScope.launch { runCatching { store.reconcile() } }
+        }
+    }
     /** Vozes neurais opcionais baixadas pelo usuário (files/voices). */
-    val voices by lazy { app.virgil.engine.audio.VoiceStore(java.io.File(appContext.filesDir, "voices")) }
+    val voices by lazy { app.virgil.engine.audio.VoiceStore.of(java.io.File(appContext.filesDir, "voices")) }
     val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }
     /** Escopo de longa duração para tarefas do app (agendamento de análises). */

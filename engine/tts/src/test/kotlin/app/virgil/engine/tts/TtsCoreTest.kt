@@ -90,6 +90,32 @@ class TtsCoreTest {
         assertThat(r.timeline.startOf(1, 20)).isEqualTo(r.timeline.cues.first { it.block == 1 && 20 < it.end }.fromMs)
     }
 
+    @Test fun `taxa de 24 kHz do sistema com cabecalho, pausas e linha do tempo seguem a taxa real`() = runBlocking {
+        val units = SpeechChunker(Language.FR).units(blocks)
+        val out = File(tmp.root, "sys.wav")
+        val r = ChapterAudioGenerator(ToneSynth(rate = 24_000)).generate(units, out, "k24")
+        val info = Wav.info(out)
+        assertThat(info.sampleRate).isEqualTo(24_000)
+        assertThat(r.timeline.sampleRate).isEqualTo(24_000)
+        assertThat(info.durationMs).isEqualTo(r.timeline.durationMs)
+        // a mesma geração a 16 kHz dura o mesmo (tom proporcional à taxa) e as pausas valem o mesmo tempo real
+        val r16 = ChapterAudioGenerator(ToneSynth(rate = 16_000)).generate(units, File(tmp.root, "mms.wav"), "k16")
+        assertThat(Math.abs(r.timeline.durationMs - r16.timeline.durationMs)).isAtMost(units.size * 2L)
+        assertThat(r.timeline.cues.zipWithNext().all { (a, b) -> b.fromMs - a.toMs >= 380 - 2 }).isTrue()
+    }
+
+    @Test fun `mudar a voz de taxa no meio da geracao falha com mensagem clara em vez de misturar`() = runBlocking {
+        val units = SpeechChunker(Language.FR, maxChars = 25).units(blocks)
+        val mixed = object : SentenceSynthesizer {
+            var n = 0
+            override suspend fun synthesize(text: String) = Pcm(if (n++ < 3) 22_050 else 24_000, ShortArray(2000))
+        }
+        val e = runCatching { ChapterAudioGenerator(mixed).generate(units, File(tmp.root, "mix.wav"), "mix") }.exceptionOrNull()
+        assertThat(e).isInstanceOf(IllegalStateException::class.java)
+        assertThat(e!!.message).contains("taxa de amostragem")
+        assertThat(File(tmp.root, "mix.wav").exists()).isFalse()      // nunca um arquivo final misturado
+    }
+
     @Test fun `geracao interrompida continua do ponto gravado e o resultado e identico a uma geracao direta`() = runBlocking {
         val units = SpeechChunker(Language.FR, maxChars = 25).units(blocks)
         assertThat(units.size).isAtLeast(8)

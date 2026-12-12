@@ -210,9 +210,12 @@ private fun ReaderScreen(
     val speakingId by vm.speaking.collectAsStateWithLifecycle()
     val readingAloud = speakingId?.startsWith(READ_ALOUD) == true
     val audioPlayback = audio?.player?.state?.collectAsStateWithLifecycle()?.value
+    // O áudio tocando só guia a rolagem se for deste capítulo: a linha do tempo é de outro capítulo/livro caso contrário.
+    val bookAudio = remember(audio, bookId) { audio?.store?.forBook(bookId) }?.collectAsStateWithLifecycle(initialValue = emptyList())?.value.orEmpty()
+    val audioIsThisChapter = audioPlayback?.audioId?.let { id -> bookAudio.firstOrNull { it.id == id }?.chapterIndex == state.chapterIndex } == true
     // Acompanhar o trecho falado (leitura ao vivo ou áudio gerado): rola até o parágrafo quando ele sai do campo de visão.
     val spokenBlock = if (readingAloud) speakingId?.removePrefix(READ_ALOUD)?.substringBefore(':')?.toIntOrNull()
-        else audioPlayback?.takeIf { it.playing }?.block
+        else audioPlayback?.takeIf { it.playing && audioIsThisChapter }?.block
     LaunchedEffect(spokenBlock, followAudio, paged) {
         val b = spokenBlock ?: return@LaunchedEffect
         if (paged || !followAudio || state.lookup != null) return@LaunchedEffect

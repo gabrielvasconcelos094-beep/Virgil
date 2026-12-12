@@ -236,6 +236,9 @@ interface ChapterAudioDao {
     @Query("SELECT * FROM chapter_audio WHERE book_id = :bookId ORDER BY chapter_index, engine")
     fun observeForBook(bookId: Long): Flow<List<app.virgil.core.database.entity.ChapterAudioEntity>>
 
+    @Query("SELECT * FROM chapter_audio")
+    suspend fun all(): List<app.virgil.core.database.entity.ChapterAudioEntity>
+
     @Query("SELECT * FROM chapter_audio WHERE book_id = :bookId")
     suspend fun forBook(bookId: Long): List<app.virgil.core.database.entity.ChapterAudioEntity>
 

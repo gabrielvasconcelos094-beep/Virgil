@@ -74,6 +74,17 @@ class ModelStore(
         activeId.value = spec.id
     }
 
+    /**
+     * Reativa o modelo [id] (por exemplo, o que estava em uso num backup) se ele estiver instalado com o arquivo íntegro.
+     * Não depende de [readyModels], que é atualizado de forma assíncrona depois de uma importação.
+     */
+    suspend fun restoreActive(id: String): Boolean = withContext(Dispatchers.IO) {
+        val spec = catalog.firstOrNull { it.id == id } ?: return@withContext false
+        if (!isFileValid(spec) || db.models().get(spec.id)?.status != STATUS_READY) return@withContext false
+        setActive(spec)
+        true
+    }
+
     private fun isFileValid(spec: ModelSpec) = fileFor(spec).let { it.isFile && it.length() == spec.sizeBytes }
 
     val rows = db.models().observeAll()

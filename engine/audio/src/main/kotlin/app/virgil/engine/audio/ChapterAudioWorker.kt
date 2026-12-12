@@ -46,7 +46,7 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
         val chapter = db.books().chapters(bookId).firstOrNull { it.chapterIndex == chapterIndex } ?: return@withContext fail("O capítulo não existe.")
         val language = Language.fromTag(book.language) ?: return@withContext fail("O idioma deste livro não foi identificado.")
         val store = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
-        val voices = VoiceStore(File(ctx.filesDir, "voices"))
+        val voices = VoiceStore.of(File(ctx.filesDir, "voices"))
 
         val doc = BookFiles(File(ctx.filesDir, "books")).readChapter(book.storageDir, chapter.contentPath)
         val blocks = SpokenBlocks.of(doc)

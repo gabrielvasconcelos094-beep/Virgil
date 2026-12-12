@@ -74,6 +74,16 @@ class ChapterAudioStore(private val db: VirgilDatabase, val root: File, private 
     }
 
     /** Apaga os arquivos de todos os áudios de um livro (os registros caem em cascata junto com o livro). */
+    /**
+     * Remove as linhas cujo arquivo de áudio não existe mais (por exemplo, depois de reinstalar o app: o backup do Android
+     * traz o banco, mas não os arquivos grandes). Devolve quantas linhas foram removidas.
+     */
+    suspend fun reconcile(): Int = withContext(Dispatchers.IO) {
+        val missing = dao.all().filter { !File(root, it.filePath).isFile }
+        missing.forEach { dao.delete(it.id) }
+        missing.size
+    }
+
     suspend fun deleteForBook(bookId: Long) = withContext(Dispatchers.IO) { File(root, bookId.toString()).deleteRecursively() }
 
     private fun deleteFiles(wav: File): Long {

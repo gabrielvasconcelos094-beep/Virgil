@@ -162,7 +162,7 @@ fun ModelsRoute(
                             val r = store.importPack(src, onBytes)
                             if (r is ImportResult.Rejected && r.reason == Reason.UnknownModel) withContext(Dispatchers.IO) { voices.import(src, store.freeBytes(), onBytes) } else r
                         }
-                        config?.activeTranslationModel?.let { id -> ModelCatalog.all.firstOrNull { it.id == id }?.let { spec -> if (store.readyModels.value.any { it.id == id }) store.setActive(spec) } }
+                        config?.activeTranslationModel?.let { id -> store.restoreActive(id) }
                         if (lines.isEmpty()) "Essa pasta não tem modelos exportados pelo Virgil (nenhuma subpasta com manifest.json)."
                         else lines.joinToString("\n") { (if (it.ok) "✓ " else "✗ ") + it.title + ": " + it.message }
                     }

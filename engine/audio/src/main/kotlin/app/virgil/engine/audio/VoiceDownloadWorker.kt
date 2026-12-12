@@ -30,7 +30,7 @@ import java.io.IOException
 class VoiceDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val m = VoiceCatalog.find(inputData.getString(KEY_VOICE) ?: "") ?: return@withContext Result.failure()
-        val store = VoiceStore(File(applicationContext.filesDir, "voices"))
+        val store = VoiceStore.of(File(applicationContext.filesDir, "voices"))
         val dir = store.dirOf(m.id).apply { mkdirs() }
         val have = m.files.sumOf { f -> File(dir, f.path).takeIf { it.isFile }?.length() ?: File(dir, f.path + ".part").takeIf { it.isFile }?.length() ?: 0L }
         val need = m.totalBytes - have + 64L * 1024 * 1024

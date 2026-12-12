@@ -21,6 +21,18 @@ import java.io.File
  * do catálogo e o marcador `.instalado` (gravado depois de conferir o SHA-256 de cada arquivo, no download ou na importação).
  */
 class VoiceStore(val root: File) {
+    companion object {
+        private val shared = java.util.concurrent.ConcurrentHashMap<String, VoiceStore>()
+
+        /**
+         * Instância única por pasta no processo: o app, o download em segundo plano e a geração de áudio precisam ver o mesmo
+         * estado, senão uma voz recém-baixada não apareceria como instalada na interface até reiniciar.
+         */
+        fun of(root: File): VoiceStore = shared.getOrPut(root.absolutePath) { VoiceStore(root) }
+
+        const val MARKER = ".instalado"
+    }
+
     private val _installed = MutableStateFlow(scan())
     val installed: StateFlow<Set<String>> = _installed.asStateFlow()
 
@@ -69,5 +81,4 @@ class VoiceStore(val root: File) {
         return r
     }
 
-    companion object { const val MARKER = ".instalado" }
 }

@@ -97,6 +97,21 @@ class ModelStoreTest {
         assertThat(db.models().get(a.id)!!.status).isEqualTo(ModelStore.STATUS_READY)
     }
 
+    @Test fun `restaurar o modelo ativo logo apos importar funciona sem esperar o fluxo e recusa o que nao esta instalado`() = runBlocking {
+        store.markReady(a); store.markReady(b); ready(2)
+        val outA = tmp.newFolder("bk-a"); val outB = tmp.newFolder("bk-b")
+        store.exportTo(a, DirectorySink(outA)); store.exportTo(b, DirectorySink(outB))
+        store.remove(a); store.remove(b)
+        withTimeout(5_000) { store.installed.first { it == null } }
+        // restauração: importa A e depois B (B fica ativo por ser o último); o backup dizia que A estava em uso
+        store.importPack(DirectorySource(outA)); store.importPack(DirectorySource(outB))
+        assertThat(store.restoreActive("modelo-a")).isTrue()               // sem await de readyModels
+        assertThat(withTimeout(5_000) { store.installed.first { it?.id == "modelo-a" } }).isNotNull()
+        assertThat(store.restoreActive("nao-existe")).isFalse()
+        store.fileFor(b).delete()
+        assertThat(store.restoreActive("modelo-b")).isFalse()               // arquivo ausente
+    }
+
     @Test fun `importar pacote adulterado ou de modelo desconhecido e recusado e nada e instalado`() = runBlocking {
         store.markReady(a); ready(1)
         val out = tmp.newFolder("backup")

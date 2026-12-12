@@ -63,9 +63,9 @@ class AudioTest {
     private lateinit var files: BookFiles
     private var bookId = 0L
 
-    private class Tone : SentenceSynthesizer {
+    private class Tone(val rate: Int = 16_000) : SentenceSynthesizer {
         val spoken = mutableListOf<String>()
-        override suspend fun synthesize(text: String): Pcm { spoken += text; return Pcm(16_000, ShortArray(1600 + text.length * 80) { (it % 200 - 100).toShort() }) }
+        override suspend fun synthesize(text: String): Pcm { spoken += text; return Pcm(rate, ShortArray(rate / 10 + text.length * rate / 200) { (it % 200 - 100).toShort() }) }
     }
 
     @Before fun setUp(): Unit = runBlocking {
@@ -119,6 +119,31 @@ class AudioTest {
         assertThat(runBlocking { db.books().chapters(bookId) }).hasSize(2)
     }
 
+    @Test fun `voz do sistema a 24 kHz gera WAV com a taxa real e registra a duracao certa`() {
+        ChapterAudioWorker.synthesizerOverride = { _, _, _ -> Tone(rate = 24_000) }
+        assertThat(run(0)).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        val store = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
+        val row = runBlocking { store.find(bookId, 0, AudioEngine.System) }!!
+        val info = Wav.info(store.file(row))
+        assertThat(info.sampleRate).isEqualTo(24_000)
+        assertThat(row.durationMs).isEqualTo(info.durationMs)
+        assertThat(ChapterAudioGenerator.readTimeline(store.file(row))!!.sampleRate).isEqualTo(24_000)
+    }
+
+    @Test fun `depois de reinstalar com o banco restaurado e sem os arquivos, as linhas orfas somem e o texto fica`() {
+        ChapterAudioWorker.synthesizerOverride = { _, _, _ -> Tone() }
+        run(0); run(1)
+        val store = ChapterAudioStore(db, File(ctx.filesDir, "audio"))
+        assertThat(runBlocking { store.library.first() }).hasSize(2)
+        File(ctx.filesDir, "audio").deleteRecursively()               // o backup do Android não traz os arquivos
+        val removed = runBlocking { store.reconcile() }
+        assertThat(removed).isEqualTo(2)
+        assertThat(runBlocking { store.library.first() }).isEmpty()
+        assertThat(runBlocking { store.totalBytes.first() }).isEqualTo(0)
+        assertThat(runBlocking { db.books().chapters(bookId) }).hasSize(2)
+        assertThat(runBlocking { store.reconcile() }).isEqualTo(0)     // idempotente
+    }
+
     @Test fun `tela de audios lista o audio e apagar pela interface preserva o capitulo`() {
         ChapterAudioWorker.synthesizerOverride = { _, _, _ -> Tone() }
         run(0)
@@ -165,8 +190,15 @@ class AudioTest {
         compose.onNodeWithText("Italiano: não existe voz neural", substring = true).performScrollTo().assertExists()
         compose.onNodeWithText("Exportar tudo para uma pasta").performScrollTo().assertIsNotEnabled()   // nada instalado
         compose.onNodeWithText("Restaurar de uma pasta").performScrollTo().assertIsEnabled()
-        // baixar uma voz exige aceitar a licença (CC-BY-NC) antes
+        // baixar uma voz exige aceitar a licença (CC-BY-NC) antes: o botão abre o aviso e nada é baixado até aceitar
         compose.onAllNodesWithText("Baixar", substring = true).filter(androidx.compose.ui.test.hasText("MB", substring = true)).onFirst().performScrollTo()
+        compose.onAllNodesWithText("Voz neural — Inglês", substring = true).onFirst().performScrollTo()
+        compose.onAllNodesWithText("Baixar (", substring = true).filter(androidx.compose.ui.test.hasText("MB", substring = true)).onFirst().performClick()
+        compose.onNodeWithText("Termos da", substring = true).assertExists()
+        compose.onNodeWithText("Creative Commons CC-BY-NC 4.0", substring = true).assertExists()
+        compose.onNodeWithText("Aceitar e baixar").assertExists()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Aceitar e baixar").assertDoesNotExist()
     }
 
     @Test fun `sem a voz neural instalada a geracao falha com orientacao clara`() {

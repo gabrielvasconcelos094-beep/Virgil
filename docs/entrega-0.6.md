@@ -24,6 +24,12 @@ Os pesos MMS-TTS são **CC-BY-NC 4.0: uso não comercial**. Por isso a voz neura
 - **Download** com retomada por HTTP Range, SHA-256 e cancelamento (servidor local de teste).
 - **MMS-TTS com o código do app (ONNX Runtime desktop), capítulos de 4 frases:** 15,7–20,3 s de áudio em ≈1,8–2,3 s (RTF ≈ 0,11–0,12, CPU x86 — **não é número de aparelho**); nenhuma letra descartada na tokenização nos cinco idiomas. WER por frase com Whisper small (**não é avaliação auditiva**): fr 25%, en 6%, de 7%, es 12%, pt 10%; total 12% (19/160 palavras). O francês é o mais fraco ("M. Dupont" distorcido).
 - **Tradução da palavra em contexto**, benchmark com 12 casos escritos à mão (llama-server real): TranslateGemma 4B 9/12 com o prompt de forma flexionada (7/12 com o anterior); Hy-MT2 1.8B 3–4/12 (fraco em palavras isoladas em contexto, por exemplo "allé" → "para lá"). Amostra pequena. O TranslateGemma usa o novo prompt; o Hy-MT2 mantém o antigo. Os dois modelos traduzem; o Gemma é bem melhor para a palavra em contexto.
+- **Voz baixada em segundo plano aparece como instalada** na interface sem reiniciar (o `VoiceStore` é uma instância única por pasta, compartilhada com os workers; teste com duas "instâncias" pedindo a mesma pasta).
+- **Restaurar o modelo em uso** a partir do backup funciona logo após importar (`restoreActive`, sem depender do fluxo assíncrono do Room), e recusa modelo ausente ou com arquivo faltando.
+- **Reinstalação com o banco restaurado e sem os arquivos** (o caso do backup automático do Android): os áudios órfãos somem da biblioteca (`reconcile`, idempotente), o texto dos livros fica intacto, e um modelo cujo arquivo falta não conta como instalado.
+- **Voz do sistema a 24 kHz** (a taxa típica do `TextToSpeech`, diferente dos 16 kHz do MMS): cabeçalho, pausas, duração e linha do tempo seguem a taxa real; mudar de taxa no meio da geração falha com mensagem clara e não deixa arquivo final misturado.
+- O aviso da licença **CC-BY-NC** aparece ao tocar em baixar uma voz e nada é baixado até aceitar (testado pela interface).
+- O texto só acompanha o áudio gerado se ele for do capítulo aberto.
 - Leitura ao vivo: a fila de trechos começa no bloco visível, os ids permitem acompanhar o texto, parar não interrompe a pronúncia de uma palavra.
 - Telas: Modelos e armazenamento (seções, vozes, aviso do italiano, botões habilitados conforme o estado), Biblioteca de áudios, navegação do app.
 
