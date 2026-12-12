@@ -60,7 +60,7 @@ fun TranslationTag(text: String, fontSize: TextUnit = 11.sp, modifier: Modifier 
 
 /** Cor de realce verde da palavra traduzida (destaque suave que mantém o texto legível nos dois temas). */
 @Composable
-fun translationWordTint() = Virgil.colors.primary.copy(alpha = if (Virgil.colors.isDark) 0.26f else 0.16f)
+fun translationWordTint() = Virgil.colors.primary.copy(alpha = if (Virgil.colors.isDark) 0.20f else 0.16f)
 
 /**
  * Cartão de pré-visualização de um estilo de tradução (como na tela de configurações):

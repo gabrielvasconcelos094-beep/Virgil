@@ -103,8 +103,9 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
     /** Troca de modo substitui a tela atual (Voltar continua levando à biblioteca) e leva a posição junto. */
     fun switchMode(bookId: Long, mode: ReadingMode, chapter: Int, offset: Int, fromStudy: Boolean) {
         container.appScope.launch { container.preferences.update { setReadingMode(mode) } }
-        app.virgil.feature.reader.StudyHandoff.position.value = app.virgil.feature.reader.StudyHandoff.Position(bookId, chapter, offset)
         val dest = destinationFor(bookId, mode, chapter, offset)
+        // só o leitor recebe a posição por repasse; as telas de estudo já recebem capítulo e offset no destino
+        if (dest is ReaderDest) app.virgil.feature.reader.StudyHandoff.position.value = app.virgil.feature.reader.StudyHandoff.Position(bookId, chapter, offset)
         if (fromStudy) nav.navigate(dest) { popUpTo<StudyDest> { inclusive = true } } else nav.navigate(dest) { popUpTo<ReaderDest> { inclusive = true } }
     }
 

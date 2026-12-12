@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,10 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.virgil.core.designsystem.component.FileImage
@@ -99,21 +104,8 @@ fun ChapterContent(
     val marked = remember(marks, language, colors) {
         if (marks.isEmpty()) null else MarkedWords(marks, app.virgil.core.text.TextSegmenter(language ?: Language.EN_GB), MarkPaint.of(colors))
     }
-    val base = remember(prefs, language, colors) {
-        TextStyle(
-            fontFamily = VirgilFonts.reading(prefs.font),
-            fontSize = prefs.fontSizeSp.sp,
-            lineHeight = (prefs.fontSizeSp * prefs.lineHeight).sp,
-            color = colors.textReading,
-            textAlign = if (prefs.align == PrefAlign.Justify) TextAlign.Justify else TextAlign.Start,
-            hyphens = if (prefs.hyphenate) Hyphens.Auto else Hyphens.None,
-            lineBreak = LineBreak.Paragraph,
-            // Idioma do livro: hifenização e quebra de linha seguem as regras do idioma certo.
-            localeList = language?.let { LocaleList(it.tag) },
-            textIndent = if (prefs.paragraphSpacingEm < 0.05f) TextIndent(firstLine = 1.4.em) else TextIndent.None,
-        )
-    }
-    val paragraphGap = with(LocalDensity.current) { (prefs.fontSizeSp * prefs.paragraphSpacingEm).sp.toDp() }
+    val base = remember(prefs, language, colors) { readingBaseStyle(prefs, language, colors.textReading) }
+    val paragraphGap = with(LocalDensity.current) { paragraphGapOf(prefs).toDp() }
     val startsWithHeading = doc.blocks.firstOrNull()?.type == BlockType.Heading
 
     LazyColumn(
@@ -148,6 +140,45 @@ fun ChapterContent(
     }
 }
 
+/** Estilo-base do texto do livro, igual na rolagem, nas páginas e na paginação. */
+fun readingBaseStyle(prefs: ReadingPreferences, language: Language?, color: Color): TextStyle = TextStyle(
+    fontFamily = VirgilFonts.reading(prefs.font),
+    fontSize = prefs.fontSizeSp.sp,
+    lineHeight = (prefs.fontSizeSp * prefs.lineHeight).sp,
+    color = color,
+    textAlign = if (prefs.align == PrefAlign.Justify) TextAlign.Justify else TextAlign.Start,
+    hyphens = if (prefs.hyphenate) Hyphens.Auto else Hyphens.None,
+    lineBreak = LineBreak.Paragraph,
+    // Idioma do livro: hifenização e quebra de linha seguem as regras do idioma certo.
+    localeList = language?.let { LocaleList(it.tag) },
+    textIndent = if (prefs.paragraphSpacingEm < 0.05f) TextIndent(firstLine = 1.4.em) else TextIndent.None,
+)
+
+/** Espaço entre parágrafos (em sp, convertido para dp onde for usado). */
+fun paragraphGapOf(prefs: ReadingPreferences) = (prefs.fontSizeSp * prefs.paragraphSpacingEm).sp
+
+/**
+ * Medidas de um bloco de texto: recuos laterais do texto (já com a barra da citação ou o marcador da lista)
+ * e os espaços acima e abaixo. A rolagem desenha com elas e a paginação mede com elas, então os dois concordam.
+ */
+data class BlockBox(val startInset: Dp, val endInset: Dp, val top: Dp, val bottom: Dp)
+
+fun blockBox(block: Block, index: Int, marginDp: Int, paragraphGap: Dp): BlockBox {
+    val margin = marginDp.dp
+    return when (block.type) {
+        BlockType.Quote -> BlockBox(margin + (8 * (block.level - 1)).dp + 2.dp + 14.dp, margin, 0.dp, paragraphGap)
+        BlockType.ListItem -> BlockBox(margin + (12 * (block.level - 1)).dp + 18.dp, margin, 0.dp, paragraphGap)
+        BlockType.Verse -> BlockBox(margin + 18.dp, margin, 0.dp, paragraphGap.coerceAtLeast(10.dp))
+        BlockType.Heading -> BlockBox(margin, margin, if (index == 0) 8.dp else 20.dp, 18.dp)
+        else -> BlockBox(margin, margin, 0.dp, paragraphGap)
+    }
+}
+
+/** Altura reservada de uma imagem no modo Página (cada imagem ocupa um espaço fixo, sem depender do arquivo). */
+val PageImageMax = 420.dp
+val ImagePadding = 12.dp
+val SeparatorPadding = 18.dp
+
 @Composable
 private fun BlockView(
     block: Block,
@@ -157,104 +188,168 @@ private fun BlockView(
     selection: TextSelection?,
     gestures: TextGestures,
     imagePath: (String) -> String,
-    paragraphGap: androidx.compose.ui.unit.Dp,
+    paragraphGap: Dp,
     marked: MarkedWords?,
     note: WordNote?,
 ) {
-    val colors = Virgil.colors
-    val margin = prefs.horizontalMarginDp.dp
     when (block.type) {
-        BlockType.Image -> {
-            FileImage(
-                path = block.image?.let(imagePath),
-                contentDescription = block.alt,
-                contentScale = ContentScale.Fit,
-                targetWidthPx = 1080,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(horizontal = margin, vertical = 12.dp),
-            )
-        }
-        BlockType.Separator -> {
-            Text(
-                "⁂", textAlign = TextAlign.Center, color = colors.secondary,
-                style = base.copy(fontSize = (prefs.fontSizeSp * 0.9f).sp, textIndent = TextIndent.None),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-            )
-        }
-        else -> {
-            val style = styleFor(block, base)
-            val tint = translationWordTint()
-            val plain = remember(block, selection, colors, marked, note) {
-                annotate(block, selection, if (note != null) Color.Transparent else colors.selection, colors.secondaryInk, marked)
-            }
-            // Substituir troca a palavra pela tradução (com mapa de offsets); os outros estilos só colorem a palavra.
-            val replaced = remember(plain, note, colors) {
-                if (note?.style == TranslationStyle.Replace) plain.replacingWord(note, colors.primary, tint) else null
-            }
-            val annotated = replaced?.first ?: remember(plain, note, colors) { note?.let { plain.withWordStyle(it, colors.primary, tint) } ?: plain }
-            val map = replaced?.second
-            val overlay = note?.takeIf { it.style != TranslationStyle.Replace }
-            val textModifier = Modifier
-            val bottomGap = when (block.type) {
-                BlockType.Heading -> 18.dp
-                BlockType.Verse -> paragraphGap.coerceAtLeast(10.dp)
-                else -> paragraphGap
-            }
-            when (block.type) {
-                BlockType.Quote -> Row(Modifier.padding(start = margin + (8 * (block.level - 1)).dp, end = margin, bottom = bottomGap)) {
-                    Box(Modifier.width(2.dp).fillMaxHeight().background(colors.divider))
-                    Spacer(Modifier.width(14.dp))
-                    SelectableText(annotated, style, index, gestures, map, overlay, textModifier.weight(1f))
-                }
-                BlockType.ListItem -> Row(Modifier.padding(start = margin + (12 * (block.level - 1)).dp, end = margin, bottom = bottomGap)) {
-                    Text("•", style = style.copy(color = colors.secondary, textIndent = TextIndent.None), modifier = Modifier.width(18.dp))
-                    SelectableText(annotated, style, index, gestures, map, overlay, textModifier.weight(1f))
-                }
-                BlockType.Verse -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin + 18.dp, end = margin, bottom = bottomGap))
-                BlockType.Heading -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin, end = margin, top = if (index == 0) 8.dp else 20.dp, bottom = bottomGap))
-                else -> SelectableText(annotated, style, index, gestures, map, overlay, textModifier.padding(start = margin, end = margin, bottom = bottomGap))
-            }
-        }
+        BlockType.Image -> BookImage(block, imagePath, prefs.horizontalMarginDp, Modifier.heightIn(max = PageImageMax))
+        BlockType.Separator -> BookSeparator(base, prefs)
+        else -> TextBlock(
+            block, index, 0, block.text.length, base, prefs, selection, gestures, paragraphGap, marked, note,
+            lastOfBlock = true, bottomGap = true,
+        )
     }
 }
 
-private class LayoutHolder { var layout: TextLayoutResult? = null }
+@Composable
+internal fun BookImage(block: Block, imagePath: (String) -> String, marginDp: Int, modifier: Modifier) {
+    FileImage(
+        path = block.image?.let(imagePath),
+        contentDescription = block.alt,
+        contentScale = ContentScale.Fit,
+        targetWidthPx = 1080,
+        modifier = modifier.fillMaxWidth().padding(horizontal = marginDp.dp, vertical = ImagePadding),
+    )
+}
+
+@Composable
+internal fun BookSeparator(base: TextStyle, prefs: ReadingPreferences) {
+    Text(
+        "⁂", textAlign = TextAlign.Center, color = Virgil.colors.secondary,
+        style = base.copy(fontSize = (prefs.fontSizeSp * 0.9f).sp, textIndent = TextIndent.None),
+        modifier = Modifier.fillMaxWidth().padding(vertical = SeparatorPadding),
+    )
+}
+
+/**
+ * Trecho [from, to) de um bloco de texto. Na rolagem é o bloco inteiro; no modo Página, um fragmento dele.
+ * O texto é anotado inteiro (marcas, seleção, nota) e só depois recortado, para as palavras partidas entre páginas
+ * continuarem sendo uma palavra só. Os toques voltam ao offset do bloco inteiro.
+ */
+@Composable
+internal fun TextBlock(
+    block: Block,
+    index: Int,
+    from: Int,
+    to: Int,
+    base: TextStyle,
+    prefs: ReadingPreferences,
+    selection: TextSelection?,
+    gestures: TextGestures,
+    paragraphGap: Dp,
+    marked: MarkedWords?,
+    note: WordNote?,
+    /** O espaço depois do bloco só vale quando o fragmento é o fim do bloco e não o fim da página. */
+    lastOfBlock: Boolean,
+    bottomGap: Boolean,
+    modifier: Modifier = Modifier,
+    /** Avisa a posição vertical (na tela) do fim da palavra selecionada, para o cartão de consulta não a cobrir. */
+    onSelectionBottom: ((Float) -> Unit)? = null,
+) {
+    val colors = Virgil.colors
+    val first = from == 0
+    val box = blockBox(block, index, prefs.horizontalMarginDp, paragraphGap)
+    val style = styleFor(block, base).let { if (first) it else it.copy(textIndent = TextIndent.None) }
+    val tint = translationWordTint()
+    val sel = selection?.takeIf { it.blockIndex == index }
+    val plain = remember(block, sel, colors, marked, note) {
+        annotate(block, sel, if (note != null) Color.Transparent else colors.selection, colors.secondaryInk, marked)
+    }
+    // Substituir troca a palavra pela tradução (com mapa de offsets); os outros estilos só colorem a palavra.
+    val replaced = remember(plain, note, colors) {
+        if (note?.style == TranslationStyle.Replace) plain.replacingWord(note, colors.primary, tint) else null
+    }
+    val full = replaced?.first ?: remember(plain, note, colors) { note?.let { plain.withWordStyle(it, colors.primary, tint) } ?: plain }
+    val map = replaced?.second
+    val dFrom = map?.toDisplay(from) ?: from
+    val dTo = if (to >= block.text.length) full.length else (map?.toDisplay(to) ?: to)
+    val shown = remember(full, dFrom, dTo) { if (dFrom == 0 && dTo == full.length) full else full.subSequence(dFrom.coerceIn(0, full.length), dTo.coerceIn(dFrom.coerceIn(0, full.length), full.length)) }
+    // A nota (balão/etiqueta) só aparece sobre o fragmento que contém a palavra inteira.
+    val overlay = note?.takeIf { it.style != TranslationStyle.Replace && it.start >= from && it.end <= to }
+        ?.let { it.copy(start = it.start - from, end = it.end - from) }
+    val toSource: (Int) -> Int = { d -> map?.toSource(d + dFrom) ?: (d + dFrom) }
+    val topGap = if (first) box.top else 0.dp
+    val bottom = if (lastOfBlock && bottomGap) box.bottom else 0.dp
+
+    val content: @Composable (Modifier) -> Unit = { m -> SelectableText(shown, style, index, gestures, toSource, overlay, sel, from, onSelectionBottom, m) }
+    when (block.type) {
+        BlockType.Quote -> Row(modifier.padding(start = prefs.horizontalMarginDp.dp + (8 * (block.level - 1)).dp, end = box.endInset, top = topGap, bottom = bottom).height(IntrinsicSize.Min)) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(colors.divider))
+            Spacer(Modifier.width(14.dp))
+            content(Modifier.weight(1f))
+        }
+        BlockType.ListItem -> Row(modifier.padding(start = prefs.horizontalMarginDp.dp + (12 * (block.level - 1)).dp, end = box.endInset, top = topGap, bottom = bottom)) {
+            if (first) Text("•", style = style.copy(color = colors.secondary, textIndent = TextIndent.None), modifier = Modifier.width(18.dp)) else Spacer(Modifier.width(18.dp))
+            content(Modifier.weight(1f))
+        }
+        else -> content(modifier.padding(start = box.startInset, end = box.endInset, top = topGap, bottom = bottom))
+    }
+}
+
+private class LayoutHolder {
+    var layout: TextLayoutResult? = null
+    var rootY: Float = 0f
+}
 
 /**
  * Texto do livro com gestos de seleção:
  *  - toque: palavra (fora de uma palavra, o toque equivale a tocar no fundo: alterna os controles);
  *  - pressão longa + arraste: expressão (várias palavras no mesmo parágrafo).
+ * [toSource] leva um offset do texto mostrado ao offset do bloco inteiro.
  */
 @Composable
-private fun SelectableText(text: AnnotatedString, style: TextStyle, index: Int, gestures: TextGestures, map: DisplayMap?, note: WordNote?, modifier: Modifier) {
+private fun SelectableText(
+    text: AnnotatedString,
+    style: TextStyle,
+    index: Int,
+    gestures: TextGestures,
+    toSource: (Int) -> Int,
+    note: WordNote?,
+    selection: TextSelection?,
+    from: Int,
+    onSelectionBottom: ((Float) -> Unit)?,
+    modifier: Modifier,
+) {
     val holder = remember { LayoutHolder() }
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val toSourceNow by rememberUpdatedState(toSource)
     Box(modifier.fillMaxWidth()) {
-    Text(
-        text,
-        style = style,
-        onTextLayout = { holder.layout = it; layoutResult = it },
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(index, gestures, map) {
-                detectTapGestures(onTap = { pos ->
-                    val offset = holder.layout?.let { offsetAt(it, pos) }?.let { d -> map?.toSource(d) ?: d }
-                    if (offset == null || !gestures.onTap(index, offset)) gestures.onBackground()
-                })
+        Text(
+            text,
+            style = style,
+            onTextLayout = { holder.layout = it; layoutResult = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { holder.rootY = it.positionInRoot().y }
+                .pointerInput(index, gestures) {
+                    detectTapGestures(onTap = { pos ->
+                        val offset = holder.layout?.let { offsetAt(it, pos) }?.let { toSourceNow(it) }
+                        if (offset == null || !gestures.onTap(index, offset)) gestures.onBackground()
+                    })
+                }
+                .pointerInput(index, gestures) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { pos -> holder.layout?.let { l -> offsetAt(l, pos)?.let { gestures.onLongPress(index, toSourceNow(it)) } } },
+                        onDrag = { change, _ ->
+                            holder.layout?.let { l -> gestures.onDrag(index, toSourceNow(l.getOffsetForPosition(change.position))) }
+                            change.consume()
+                        },
+                        onDragEnd = { gestures.onDragEnd() },
+                        onDragCancel = { gestures.onDragEnd() },
+                    )
+                },
+        )
+        val l = layoutResult
+        if (note != null && l != null) WordNoteOverlay(l, note, style.fontSize)
+        // posição do fim da palavra selecionada (se estiver neste fragmento) para quem precisa evitar o cartão
+        if (onSelectionBottom != null && l != null && selection != null) {
+            val s = (selection.start - from).coerceAtLeast(0)
+            val len = l.layoutInput.text.length
+            androidx.compose.runtime.LaunchedEffect(l, selection) {
+                if (selection.start >= from && s < len) onSelectionBottom(holder.rootY + l.getLineBottom(l.getLineForOffset(s)))
             }
-            .pointerInput(index, gestures, map) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { pos -> holder.layout?.let { l -> offsetAt(l, pos)?.let { gestures.onLongPress(index, map?.toSource(it) ?: it) } } },
-                    onDrag = { change, _ ->
-                        holder.layout?.let { l -> gestures.onDrag(index, l.getOffsetForPosition(change.position).let { d -> map?.toSource(d) ?: d }) }
-                        change.consume()
-                    },
-                    onDragEnd = { gestures.onDragEnd() },
-                    onDragCancel = { gestures.onDragEnd() },
-                )
-            },
-    )
-    val l = layoutResult
-    if (note != null && l != null) WordNoteOverlay(l, note, style.fontSize)
+        }
     }
 }
 
@@ -298,7 +393,7 @@ internal fun offsetAt(layout: TextLayoutResult, pos: Offset): Int? {
     return layout.getOffsetForPosition(pos).coerceIn(0, (layout.layoutInput.text.length - 1).coerceAtLeast(0))
 }
 
-private fun styleFor(block: Block, base: TextStyle): TextStyle = when (block.type) {
+fun styleFor(block: Block, base: TextStyle): TextStyle = when (block.type) {
     BlockType.Heading -> base.copy(
         fontWeight = FontWeight.SemiBold,
         fontSize = base.fontSize * (if (block.level <= 1) 1.3f else if (block.level == 2) 1.18f else 1.06f),
@@ -313,7 +408,7 @@ private fun styleFor(block: Block, base: TextStyle): TextStyle = when (block.typ
     else -> base
 }
 
-internal fun annotate(
+fun annotate(
     block: Block,
     selection: TextSelection?,
     selectionColor: androidx.compose.ui.graphics.Color,

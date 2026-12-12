@@ -10,14 +10,14 @@ import app.virgil.core.model.MarkKind
 import app.virgil.core.text.TextSegmenter
 
 /** Cores do realce das palavras marcadas (vêm da paleta; nos dois temas o texto mantém contraste acima de 4,5:1). */
-internal data class MarkPaint(val meaning: Color, val pronunciation: Color) {
+data class MarkPaint(val meaning: Color, val pronunciation: Color) {
     companion object {
         fun of(c: VirgilColors) = MarkPaint(c.markMeaning, c.markPronunciation)
     }
 }
 
 /** Marcas do idioma do livro + o segmentador que decide onde cada palavra começa e termina (o mesmo do toque). */
-internal class MarkedWords(val marks: Map<String, MarkKind>, val segmenter: TextSegmenter, val paint: MarkPaint)
+class MarkedWords(val marks: Map<String, MarkKind>, val segmenter: TextSegmenter, val paint: MarkPaint)
 
 /**
  * Faixas realçadas de [text]: cada palavra cuja chave ([termKey]) está em [marks]. Usa [TextSegmenter.words],

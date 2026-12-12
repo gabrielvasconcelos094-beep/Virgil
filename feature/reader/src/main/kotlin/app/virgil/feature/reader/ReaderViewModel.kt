@@ -77,7 +77,7 @@ data class LookupUi(
 )
 
 /** Pedido de rolagem: ir ao bloco, com fração dentro dele (restaurar posição, sumário, marcador). */
-data class ScrollTarget(val blockIndex: Int, val fraction: Float, val token: Long = System.nanoTime())
+data class ScrollTarget(val blockIndex: Int, val fraction: Float, /** Offset no capítulo (o modo Página navega por ele). */ val offset: Int = 0, val token: Long = System.nanoTime())
 
 data class ReaderUiState(
     val loading: Boolean = true,
@@ -205,6 +205,9 @@ class ReaderViewModel(
         loadChapter(index, offset)
     }
 
+    /** Capítulo anterior, já no fim dele (passar a última página para trás). */
+    fun previousChapterAtEnd() = goToChapter(_state.value.chapterIndex - 1, Int.MAX_VALUE)
+
     fun nextChapter() = goToChapter(_state.value.chapterIndex + 1)
     fun previousChapter() = goToChapter(_state.value.chapterIndex - 1)
 
@@ -217,6 +220,8 @@ class ReaderViewModel(
                 _state.update { it.copy(loading = false, error = "Não foi possível abrir o capítulo ${index + 1}.") }
                 return@launch
             }
+            // Posição além do fim (voltar ao capítulo anterior pelo fim, posição salva de uma versão antiga): última página.
+            val offset = offset.coerceIn(0, (doc.charCount - 1).coerceAtLeast(0))
             val blockIndex = doc.blockIndexAt(offset)
             val block = doc.blocks.getOrNull(blockIndex)
             val fraction = if (block == null || block.text.isEmpty()) 0f else ((offset - block.start).toFloat() / block.text.length).coerceIn(0f, 1f)
@@ -224,7 +229,7 @@ class ReaderViewModel(
                 it.copy(
                     loading = false, error = null, chapterIndex = index, doc = doc,
                     chapterTitle = ch.title ?: doc.title,
-                    scrollTarget = ScrollTarget(blockIndex, fraction),
+                    scrollTarget = ScrollTarget(blockIndex, fraction, offset),
                     progress = book.globalProgress(index, offset),
                     isLastChapter = index == book.chapters.lastIndex,
                     nextChapterTitle = book.chapters.getOrNull(index + 1)?.let { n -> n.title ?: "Capítulo ${n.chapterIndex + 1}" },
@@ -238,12 +243,30 @@ class ReaderViewModel(
 
     fun scrollConsumed() = _state.update { it.copy(scrollTarget = null) }
 
-    /** Chamado pela interface quando a rolagem muda: bloco visível no topo e fração percorrida dele. */
-    fun onVisible(blockIndex: Int, fraction: Float) {
+    /** Troca de renderizador (rolagem ↔ página): pede ao novo que mostre a posição atual. */
+    fun relocate() {
+        val (c, o) = visible.value ?: return
         val s = _state.value
         val doc = s.doc ?: return
+        if (c != s.chapterIndex) return
+        val blockIndex = doc.blockIndexAt(o)
         val block = doc.blocks.getOrNull(blockIndex) ?: return
-        val offset = block.start + (block.text.length * fraction).toInt()
+        val fraction = if (block.text.isEmpty()) 0f else ((o - block.start).toFloat() / block.text.length).coerceIn(0f, 1f)
+        _state.update { it.copy(scrollTarget = ScrollTarget(blockIndex, fraction, o)) }
+    }
+
+    fun setReadingMode(mode: app.virgil.core.model.ReadingMode) = viewModelScope.launch { prefsRepo.update { setReadingMode(mode) } }
+
+    /** Chamado pela interface quando a rolagem muda: bloco visível no topo e fração percorrida dele. */
+    fun onVisible(blockIndex: Int, fraction: Float) {
+        val block = _state.value.doc?.blocks?.getOrNull(blockIndex) ?: return
+        onVisibleAt(block.start + (block.text.length * fraction).toInt())
+    }
+
+    /** Idem, com o offset exato no capítulo (modo Página: o início da página mostrada). */
+    fun onVisibleAt(offset: Int) {
+        val s = _state.value
+        if (s.doc == null) return
         visible.value = s.chapterIndex to offset
         opened?.let { b -> _state.update { it.copy(progress = b.globalProgress(s.chapterIndex, offset)) } }
         ping()

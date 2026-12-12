@@ -68,6 +68,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
@@ -145,10 +146,17 @@ fun ReaderRoute(
         onBookDetails = onBookDetails,
         theme = p.theme,
         translationStyle = p.translationStyle,
-        onMode = onSwitchMode?.let { switch -> { mode: ReadingMode ->
-            val (c, o) = vm.currentPosition() ?: (state.chapterIndex to 0)
-            vm.hideControls(); switch(mode, c, o)
-        } },
+        mode = if (p.readingMode == ReadingMode.Page) ReadingMode.Page else ReadingMode.Scroll,
+        // Rolagem e Página são o mesmo leitor com outro desenho: só trocam a preferência. Frase e Parágrafo são outra tela.
+        onMode = { mode: ReadingMode ->
+            vm.hideControls()
+            if (mode == ReadingMode.Scroll || mode == ReadingMode.Page) vm.setReadingMode(mode)
+            else onSwitchMode?.let { switch ->
+                val (c, o) = vm.currentPosition() ?: (state.chapterIndex to 0)
+                switch(mode, c, o)
+            }
+        },
+        modes = if (onSwitchMode != null) OfferedModes else OfferedModes.filter { it == ReadingMode.Scroll || it == ReadingMode.Page },
         dictionary = dictionary,
     )
 }
@@ -169,9 +177,13 @@ private fun ReaderScreen(
     onBookDetails: () -> Unit,
     theme: app.virgil.core.model.ThemeMode,
     translationStyle: app.virgil.core.model.TranslationStyle = app.virgil.core.model.TranslationStyle.Popover,
+    mode: ReadingMode = ReadingMode.Scroll,
     onMode: ((ReadingMode) -> Unit)? = null,
+    modes: List<ReadingMode> = OfferedModes,
     dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) {
+    val paged = mode == ReadingMode.Page
+    var cardHeight by remember { mutableIntStateOf(0) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type"
     val marks by vm.marks.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -181,8 +193,12 @@ private fun ReaderScreen(
         if (state.lookup != null) vm.clearSelection() else vm.hideControls()
     }
 
-    // Restaura a posição pedida (abertura, sumário, marcador).
-    LaunchedEffect(state.scrollTarget) {
+    // Ao voltar da Página para a Rolagem, a lista precisa mostrar a posição que a Página estava (e vice-versa).
+    val firstMode = remember { booleanArrayOf(true) }
+    LaunchedEffect(paged) { if (firstMode[0]) firstMode[0] = false else vm.relocate() }
+    // Restaura a posição pedida (abertura, sumário, marcador). Na Página quem atende o pedido é o próprio leitor de páginas.
+    LaunchedEffect(state.scrollTarget, paged) {
+        if (paged) return@LaunchedEffect
         val t = state.scrollTarget ?: return@LaunchedEffect
         listState.scrollToItem(t.blockIndex + 1)
         if (t.fraction > 0f) {
@@ -193,7 +209,8 @@ private fun ReaderScreen(
     }
     // Mantém a passagem selecionada visível acima do cartão de consulta.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(state.lookup?.selection?.blockIndex) {
+    LaunchedEffect(state.lookup?.selection?.blockIndex, paged) {
+        if (paged) return@LaunchedEffect
         val sel = state.lookup?.selection ?: return@LaunchedEffect
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == sel.blockIndex + 1 } ?: return@LaunchedEffect
@@ -206,7 +223,8 @@ private fun ReaderScreen(
         }
     }
     // Informa a posição visível (o view model salva com debounce).
-    LaunchedEffect(listState, state.doc) {
+    LaunchedEffect(listState, state.doc, paged) {
+        if (paged) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .filter { state.scrollTarget == null }
@@ -230,20 +248,33 @@ private fun ReaderScreen(
             else -> {
                 val top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
                 val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
-                ChapterContent(
+                val gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression) }
+                val note = remember(state.lookup, translationStyle) { wordNote(state.lookup, translationStyle) }
+                if (paged) {
+                    val start = remember { vm.currentPosition()?.second ?: 0 }
+                    PageReader(
+                        doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
+                        selection = state.lookup?.selection, gestures = gestures, imagePath = imagePath, marks = marks, note = note,
+                        target = state.scrollTarget, startOffset = start,
+                        hasPrevious = state.chapterIndex > 0, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
+                        onVisibleAt = vm::onVisibleAt, onTargetConsumed = vm::scrollConsumed,
+                        onPreviousChapter = vm::previousChapterAtEnd, onNextChapter = vm::nextChapter, onBookEnd = vm::reachedEnd,
+                        topInset = top, bottomInset = bottom,
+                        coverBottomPx = if (state.lookup != null) cardHeight else 0,
+                    )
+                } else ChapterContent(
                     doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
                     selection = state.lookup?.selection, listState = listState,
                     contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (state.lookup != null) 260.dp else 24.dp),
-                    gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression) },
+                    gestures = gestures,
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
-                    onNextChapter = vm::nextChapter, marks = marks,
-                    note = remember(state.lookup, translationStyle) { wordNote(state.lookup, translationStyle) },
+                    onNextChapter = vm::nextChapter, marks = marks, note = note,
                 )
             }
         }
 
         // Linha de progresso discreta, sempre visível no rodapé.
-        if (!state.controlsVisible && state.lookup == null && doc != null) {
+        if (!paged && !state.controlsVisible && state.lookup == null && doc != null) {
             Text(
                 "${(state.progress * 100).toInt()}%",
                 style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary.copy(alpha = 0.7f),
@@ -252,7 +283,7 @@ private fun ReaderScreen(
         }
 
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.TopCenter)) {
-            TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, onMode = onMode)
+            TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, mode = mode, modes = modes, onMode = onMode)
         }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.BottomCenter)) {
             BottomControls(state, onPrev = vm::previousChapter, onNext = vm::nextChapter, onType = { sheet = "type" })
@@ -261,7 +292,7 @@ private fun ReaderScreen(
             state.lookup != null,
             enter = slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180)),
             exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140)),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { cardHeight = it.height },
         ) {
             state.lookup?.let { l ->
                 val speaking by vm.speaking.collectAsStateWithLifecycle()
@@ -296,7 +327,7 @@ private fun ReaderScreen(
 }
 
 @Composable
-private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, onMode: ((ReadingMode) -> Unit)? = null) {
+private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, mode: ReadingMode, modes: List<ReadingMode>, onMode: ((ReadingMode) -> Unit)? = null) {
     var modeMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +342,7 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
             if (onMode != null) {
                 Box {
                     IconButton(onClick = { modeMenu = true }) { Icon(Icons.Outlined.AutoStories, "Modo de leitura") }
-                    ReadingModeMenu(modeMenu, { modeMenu = false }, ReadingMode.Scroll, onMode)
+                    ReadingModeMenu(modeMenu, { modeMenu = false }, mode, onMode, modes)
                 }
             }
             IconButton(onClick = onInfo) { Icon(Icons.Outlined.Info, "Sobre o livro e dificuldade") }

@@ -20,7 +20,7 @@ import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.model.ReadingMode
 
 /** Modos de leitura que a tela oferece (todos funcionam; um modo só entra aqui quando está implementado). */
-internal val OfferedModes: List<ReadingMode> = listOf(ReadingMode.Sentence, ReadingMode.Paragraph, ReadingMode.Scroll)
+internal val OfferedModes: List<ReadingMode> = listOf(ReadingMode.Page, ReadingMode.Sentence, ReadingMode.Paragraph, ReadingMode.Scroll)
 
 internal val ReadingMode.hint: String
     get() = when (this) {
