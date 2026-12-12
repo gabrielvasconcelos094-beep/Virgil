@@ -1,6 +1,6 @@
 # Virgil 0.6.0: tradução da palavra em contexto, áudio de capítulo e modelos gerenciáveis
 
-APK: `dist/Virgil-0.6.0.apk` (não versionado; SHA-256 `a737cc28e4e5c57ef311eaf231d9d662275164ccda0df9e2316f01634c57132f`; assinado com a chave de depuração, como as versões anteriores; 30,6 MB, dos quais 32 MB descomprimidos são o ONNX Runtime arm64).
+APK: `dist/Virgil-0.6.0.apk` (não versionado; SHA-256 `044fc45a3ef6fdc3a021df97da6f0884eab590c23b6fbcf166faa342adf0d1c4`; assinado com a chave de depuração, como as versões anteriores; 30,6 MB, dos quais 32 MB descomprimidos são o ONNX Runtime arm64).
 
 ## O que mudou
 1. **Tradução da palavra tocada, com fonte escolhida:** Configurações e folha "Aa" › Leitura: **IA (padrão)**, **dicionário** ou **desligada**. Com a IA, a palavra é traduzida **no contexto da frase**, na forma flexionada ("Je suis allé" → "fui", não "ir"). Sem modelo instalado, o verbete do dicionário é usado como reserva. Expressões, frases e parágrafos continuam indo para a IA.
