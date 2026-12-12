@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
 @Composable
-fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}) {
+fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null) {
     val prefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = null)
     val profiles by remember(profileRepo) { profileRepo.profiles() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -83,6 +83,8 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         onOpenLicenses = onOpenLicenses,
         onOpenTranslation = onOpenTranslation,
         onOpenSpeech = onOpenSpeech,
+        onOpenDictionaries = onOpenDictionaries,
+        dictionarySummary = dictionarySummary,
         translationSummary = translationSummary,
         onWidgetRefresh = { scope.launch { prefsRepo.update { setWidgetRefresh(it) }; onWidgetChanged() } },
         onWidgetTheme = { scope.launch { prefsRepo.update { setWidgetTheme(it) }; onWidgetChanged() } },
@@ -102,6 +104,8 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     onOpenTranslation: () -> Unit = {},
     onOpenSpeech: () -> Unit = {},
+    onOpenDictionaries: () -> Unit = {},
+    dictionarySummary: String? = null,
     translationSummary: String? = null,
     onWidgetRefresh: (WidgetRefresh) -> Unit = {},
     onWidgetTheme: (WidgetTheme) -> Unit = {},
@@ -160,6 +164,16 @@ fun SettingsScreen(
             Text("Modelo de tradução", style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
             Text(
                 translationSummary ?: "Nenhum modelo instalado. A tradução acontece inteiramente no aparelho; o modelo é baixado uma única vez.",
+                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            )
+        }
+
+        Divider()
+        SectionLabel("Dicionários")
+        Column(Modifier.fillMaxWidth().clickable(onClick = onOpenDictionaries).padding(horizontal = Spacing.screen, vertical = Spacing.sm)) {
+            Text("Dicionários importados", style = MaterialTheme.typography.bodyLarge, color = Virgil.colors.textPrimary)
+            Text(
+                dictionarySummary ?: "Importe um dicionário do Kindle (MOBI) para consultas instantâneas e offline.",
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             )
         }

@@ -1,0 +1,169 @@
+package app.virgil.engine.dictionary
+
+import app.virgil.core.model.Language
+import app.virgil.engine.dictionary.mobi.MobiDictionaryReader
+import app.virgil.engine.dictionary.mobi.MobiException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+
+/**
+ * Gerencia os dicionários importados (um arquivo SQLite por dicionário em [root]) e responde às consultas.
+ * Nada aqui é simulado: sem dicionário importado, [lookup] devolve lista vazia.
+ */
+class DictionaryLibrary(private val root: File, private val cacheDir: File) : DictionarySource {
+    private val _dictionaries = MutableStateFlow<List<DictionaryMeta>>(emptyList())
+    val dictionaries: StateFlow<List<DictionaryMeta>> = _dictionaries.asStateFlow()
+    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _import.asStateFlow()
+
+    private val lock = Any()
+    private val open = LinkedHashMap<String, DictionaryStore>()
+
+    init { root.mkdirs(); refresh() }
+
+    /** Relê a pasta (também limpa restos de importações interrompidas). */
+    fun refresh() {
+        root.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        val list = root.listFiles { f -> f.name.endsWith(".db") }.orEmpty().mapNotNull { f ->
+            runCatching { store(f.nameWithoutExtension).readMeta() }.getOrNull()
+        }.sortedBy { it.importedAt }
+        _dictionaries.value = list
+    }
+
+    private fun store(id: String): DictionaryStore = synchronized(lock) {
+        open.getOrPut(id) { DictionaryStore.open(File(root, "$id.db")) }
+    }
+
+    fun clearImportResult() { if (_import.value !is ImportState.Running) _import.value = ImportState.Idle }
+
+    // ------------------------------------------------------------------ importação
+
+    /** Importa um dicionário Kindle. [open] abre o arquivo escolhido pelo usuário (leitura única). */
+    suspend fun import(displayName: String, open: () -> InputStream?) {
+        if (_import.value is ImportState.Running) return
+        val name = displayName.substringBeforeLast('.').ifBlank { "dicionário" }
+        _import.value = ImportState.Running(name, ImportState.Stage.Copying, 0f)
+        val id = "d" + System.currentTimeMillis().toString(36)
+        val tmpDir = File(cacheDir, "dictionary-import").apply { mkdirs() }
+        val source = File(tmpDir, "$id.mobi")
+        val part = File(root, "$id.part")
+        var writer: DictionaryStore.Writer? = null
+        try {
+            withContext(Dispatchers.IO) {
+                val input = open() ?: throw MobiException("Não foi possível abrir o arquivo escolhido.")
+                input.use { src -> source.outputStream().buffered(1 shl 16).use { src.copyTo(it) } }
+                val info = MobiDictionaryReader.inspect(source)
+                _import.value = ImportState.Running(name, ImportState.Stage.Reading, 0f)
+                val w = DictionaryStore.create(part).also { writer = it }
+                var lastReport = 0L
+                val total = MobiDictionaryReader.read(source, tmpDir, onProgress = { p ->
+                    val now = System.nanoTime()
+                    if (now - lastReport > 100_000_000L) { lastReport = now; _import.value = ImportState.Running(name, ImportState.Stage.Reading, p) }
+                }) { w.add(it) }
+                if (total == 0) throw MobiException("Nenhum verbete foi encontrado neste dicionário.")
+                _import.value = ImportState.Running(name, ImportState.Stage.Saving, 1f)
+                w.finish(info.title.take(120), info, System.currentTimeMillis())
+                writer = null
+                if (!part.renameTo(File(root, "$id.db"))) throw MobiException("Não foi possível gravar o dicionário.")
+            }
+            refresh()
+            _import.value = _dictionaries.value.firstOrNull { it.id == id }?.let { ImportState.Done(it) } ?: ImportState.Failed("Importação incompleta.")
+        } catch (e: CancellationException) {
+            writer?.abort(); part.delete(); _import.value = ImportState.Idle; throw e
+        } catch (e: MobiException) {
+            writer?.abort(); part.delete(); _import.value = ImportState.Failed(e.message ?: "Arquivo inválido.")
+        } catch (e: Exception) {
+            writer?.abort(); part.delete()
+            _import.value = ImportState.Failed("Falha ao importar: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            source.delete()
+        }
+    }
+
+    fun remove(id: String) {
+        synchronized(lock) { open.remove(id)?.close() }
+        File(root, "$id.db").delete()
+        refresh()
+    }
+
+    fun setEnabled(id: String, enabled: Boolean) {
+        runCatching { store(id).setEnabled(enabled) }
+        refresh()
+    }
+
+    // ------------------------------------------------------------------ consulta
+
+    override fun hasDictionaryFor(language: Language): Boolean = _dictionaries.value.any { it.enabled && appliesTo(it, language) }
+
+    private fun appliesTo(m: DictionaryMeta, language: Language) = m.sourceLanguage?.iso639 == language.iso639
+
+    override suspend fun lookup(language: Language, term: String): List<DictionaryHit> = withContext(Dispatchers.IO) {
+        val key = dictKey(term.trim().trim('.', ',', ';', ':', '!', '?', '"', '“', '”', '(', ')'))
+        if (key.isEmpty() || key.length > 64) return@withContext emptyList()
+        val out = ArrayList<DictionaryHit>()
+        for (meta in _dictionaries.value) {
+            if (!meta.enabled || !appliesTo(meta, language)) continue
+            val s = runCatching { store(meta.id) }.getOrNull() ?: continue
+            out += lookupIn(s, meta, key, term.trim(), language)
+        }
+        out
+    }
+
+    private fun lookupIn(s: DictionaryStore, meta: DictionaryMeta, key: String, original: String, language: Language): List<DictionaryHit> {
+        fun hit(r: EntryRow, lemma: String? = null, approx: Boolean = false) =
+            DictionaryHit(meta.id, meta.title, r.headword, EntryHtml.parse(r.html), lemma, approx)
+        // 1) verbete com a própria palavra (o mesmo caso de maiúsculas primeiro: "Turkey" antes de "turkey")
+        val direct = s.byKey(key).sortedByDescending { it.headword == original }
+        if (direct.isNotEmpty()) return direct.map { hit(it) }
+        // 2) forma flexionada registrada pelo próprio dicionário
+        val viaForm = s.byForm(key)
+        if (viaForm.isNotEmpty()) return viaForm.map { hit(it, lemma = it.headword) }
+        // 3) dedução aproximada da forma base (só inglês) — sempre sinalizada como aproximada
+        if (language.iso639 == "en") {
+            for (cand in EnglishStems.candidates(key)) {
+                val rows = s.byKey(cand)
+                if (rows.isNotEmpty()) return rows.map { hit(it, lemma = it.headword, approx = true) }
+            }
+        }
+        return emptyList()
+    }
+
+    override suspend fun entryAt(dictionaryId: String, position: Long): DictionaryHit? = withContext(Dispatchers.IO) {
+        val meta = _dictionaries.value.firstOrNull { it.id == dictionaryId } ?: return@withContext null
+        val r = runCatching { store(dictionaryId).atPosition(position) }.getOrNull() ?: return@withContext null
+        DictionaryHit(meta.id, meta.title, r.headword, EntryHtml.parse(r.html))
+    }
+
+    fun close() = synchronized(lock) { open.values.forEach { it.close() }; open.clear() }
+}
+
+/** Candidatas a forma base em inglês quando o dicionário não lista a flexão (heurística, por isso "aproximada"). */
+internal object EnglishStems {
+    fun candidates(w: String): List<String> {
+        val c = LinkedHashSet<String>()
+        fun add(s: String) { if (s.length >= 2 && s != w) c += s }
+        if (w.endsWith("'s") || w.endsWith("’s")) add(w.dropLast(2))
+        if (w.endsWith("ies")) add(w.dropLast(3) + "y")
+        if (w.endsWith("ves")) { add(w.dropLast(3) + "f"); add(w.dropLast(3) + "fe") }
+        if (w.endsWith("es")) add(w.dropLast(2))
+        if (w.endsWith("s") && !w.endsWith("ss")) add(w.dropLast(1))
+        if (w.endsWith("ied")) add(w.dropLast(3) + "y")
+        if (w.endsWith("ed")) { add(w.dropLast(2)); add(w.dropLast(1)); dedouble(w.dropLast(2))?.let(::add) }
+        if (w.endsWith("ing")) { add(w.dropLast(3)); add(w.dropLast(3) + "e"); dedouble(w.dropLast(3))?.let(::add) }
+        if (w.endsWith("ier")) add(w.dropLast(3) + "y")
+        if (w.endsWith("er")) { add(w.dropLast(2)); add(w.dropLast(1)); dedouble(w.dropLast(2))?.let(::add) }
+        if (w.endsWith("iest")) add(w.dropLast(4) + "y")
+        if (w.endsWith("est")) { add(w.dropLast(3)); add(w.dropLast(2)); dedouble(w.dropLast(3))?.let(::add) }
+        if (w.endsWith("ly")) add(w.dropLast(2))
+        return c.toList()
+    }
+
+    private fun dedouble(s: String): String? = if (s.length >= 3 && s[s.length - 1] == s[s.length - 2]) s.dropLast(1) else null
+}

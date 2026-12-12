@@ -141,3 +141,8 @@ internal object InflectionRules {
         return arr.toByteArray()
     }
 }
+
+/** Acesso de teste às regras de flexão (a regra inteira é o array). */
+object InflectionRulesAccess {
+    fun apply(word: ByteArray, rule: ByteArray): ByteArray? = InflectionRules.apply(word, rule, 0, rule.size)
+}

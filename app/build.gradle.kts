@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "app.virgil"
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -43,6 +43,7 @@ dependencies {
     implementation(project(":engine:books"))
     implementation(project(":engine:translation"))
     implementation(project(":engine:speech"))
+    implementation(project(":engine:dictionary"))
     implementation(project(":engine:analysis"))
     implementation(project(":feature:library"))
     implementation(project(":feature:reader"))

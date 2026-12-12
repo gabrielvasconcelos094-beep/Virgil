@@ -108,10 +108,11 @@ fun ReaderRoute(
     onBookDetails: () -> Unit = {},
     speech: app.virgil.engine.speech.SpeechEngine? = null,
     ipa: app.virgil.engine.speech.IpaSource? = null,
+    dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     /** Abre o modo frase/parágrafo na posição atual (capítulo, offset). */
     onStudy: ((StudyMode, Int, Int) -> Unit)? = null,
 ) {
-    val vm: ReaderViewModel = viewModel(key = "reader-$bookId", factory = viewModelFactory { initializer { ReaderViewModel(bookId, store, vocabulary, preferences, translator, speech, ipa) } })
+    val vm: ReaderViewModel = viewModel(key = "reader-$bookId", factory = viewModelFactory { initializer { ReaderViewModel(bookId, store, vocabulary, preferences, translator, speech, ipa, dictionary) } })
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
@@ -266,7 +267,7 @@ private fun ReaderScreen(
                     onPlay = vm::speak,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls)
+                LookupCard(l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry)
             }
         }
     }

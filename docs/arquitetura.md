@@ -30,6 +30,7 @@
         engine:models (F3): catálogo, download retomável, SHA-256, remoção
         engine:srs (F5): FSRS
         engine:speech (0.2): TextToSpeech do Android + léxicos IPA offline (Wiktionary)
+        engine:dictionary (0.3): importação de dicionários Kindle (MOBI) + consulta (SQLite, um arquivo por dicionário)
 ```
 
 ## Consulta de palavra a partir da 0.2

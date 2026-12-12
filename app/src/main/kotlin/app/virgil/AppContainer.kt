@@ -52,5 +52,7 @@ class AppContainer(context: Context) {
     /** Voz do sistema (TextToSpeech); criada na primeira tela que precisa dela. */
     val speech by lazy { app.virgil.engine.speech.AndroidSpeechEngine(appContext) }
     /** Léxicos IPA offline (assets), carregados por idioma sob demanda. */
+    /** Dicionários Kindle importados pelo usuário (um arquivo SQLite por dicionário). */
+    val dictionaries by lazy { app.virgil.engine.dictionary.DictionaryLibrary(java.io.File(appContext.filesDir, "dictionaries"), appContext.cacheDir) }
     val ipa by lazy { app.virgil.engine.speech.AssetIpaSource(appContext) }
 }

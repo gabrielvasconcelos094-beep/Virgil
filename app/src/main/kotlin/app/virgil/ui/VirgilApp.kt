@@ -56,6 +56,7 @@ import kotlin.reflect.KClass
 @Serializable object SettingsDest
 @Serializable object LicensesDest
 @Serializable object SpeechDest
+@Serializable object DictionaryDest
 @Serializable data class StudyDest(val bookId: Long, val mode: String, val chapter: Int, val offset: Int)
 @Serializable object TranslationDest
 @Serializable data class BookDetailsDest(val bookId: Long)
@@ -152,6 +153,8 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                         onOpenLicenses = { nav.navigate(LicensesDest) },
                         onOpenTranslation = { nav.navigate(TranslationDest) },
                         onOpenSpeech = { nav.navigate(SpeechDest) },
+                        onOpenDictionaries = { nav.navigate(DictionaryDest) },
+                        dictionarySummary = dictionarySummary(container),
                         onWidgetChanged = { widgetScope.launch { app.virgil.widget.WidgetUpdateWorker.schedule(context, replace = true) } },
                         translationSummary = translationSummary(container),
                     )
@@ -167,6 +170,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     translator = container.translator,
                     speech = container.speech,
                     ipa = container.ipa,
+                    dictionary = container.dictionaries,
                     onStudy = { mode, c, o -> nav.navigate(StudyDest(dest.bookId, mode.name, c, o)) },
                     imageRoot = { rel -> java.io.File(container.booksRoot, rel).absolutePath },
                     onBack = { nav.popBackStack() },
@@ -192,13 +196,18 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                 app.virgil.feature.reader.StudyRoute(
                     bookId = d.bookId, mode = app.virgil.feature.reader.StudyMode.valueOf(d.mode), startChapter = d.chapter, startOffset = d.offset,
                     store = container.bookStore, vocabulary = container.vocabulary, preferences = container.preferences,
-                    translator = container.translator, speech = container.speech, ipa = container.ipa,
+                    translator = container.translator, speech = container.speech, ipa = container.ipa, dictionary = container.dictionaries,
                     onClose = { nav.popBackStack() }, onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                 )
             }
             composable<SpeechDest> {
                 SafeArea(includeBottom = true) {
                     app.virgil.feature.settings.SpeechSettingsRoute(container.preferences, container.speech, onBack = { container.speech.stop(); nav.popBackStack() })
+                }
+            }
+            composable<DictionaryDest> {
+                SafeArea(includeBottom = true) {
+                    app.virgil.feature.settings.DictionarySettingsRoute(container.dictionaries, container.preferences, container.appScope, onBack = { nav.popBackStack() })
                 }
             }
             composable<LicensesDest> { SafeArea(includeBottom = true) { LicensesScreen(onBack = { nav.popBackStack() }) } }
@@ -211,4 +220,12 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
 private fun translationSummary(container: AppContainer): String? {
     val installed by container.models.installed.collectAsState()
     return installed?.let { "${it.displayName} instalado · funciona sem internet" }
+}
+
+@Composable
+private fun dictionarySummary(container: AppContainer): String? {
+    val list by container.dictionaries.dictionaries.collectAsState()
+    if (list.isEmpty()) return null
+    val active = list.count { it.enabled }
+    return "$active de ${list.size} ativo${if (active == 1) "" else "s"} · " + "%,d verbetes".format(list.filter { it.enabled }.sumOf { it.entryCount })
 }

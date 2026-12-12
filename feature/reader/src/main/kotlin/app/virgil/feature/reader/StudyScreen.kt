@@ -90,12 +90,13 @@ fun StudyRoute(
     translator: Translator?,
     speech: SpeechEngine?,
     ipa: IpaSource?,
+    dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     onClose: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
 ) {
     val vm: StudyViewModel = viewModel(
         key = "study-$bookId-$mode-$startChapter-$startOffset",
-        factory = viewModelFactory { initializer { StudyViewModel(bookId, mode, startChapter, startOffset, store, vocabulary, preferences, translator, speech, ipa) } },
+        factory = viewModelFactory { initializer { StudyViewModel(bookId, mode, startChapter, startOffset, store, vocabulary, preferences, translator, speech, ipa, dictionary) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
@@ -222,7 +223,7 @@ internal fun StudyScreen(
                     onPlay = vm::speakWord,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false)
+                LookupCard(l, onKind = {}, onSave = vm::saveWord, onClose = vm::closeLookup, onOpenSettings = onOpenTranslationSettings, speech = controls, showKinds = false, onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry)
             }
         }
     }
@@ -232,6 +233,7 @@ internal fun StudyScreen(
 private fun TranslationText(t: TranslationUi, sizeSp: Float, onOpenSettings: () -> Unit) {
     val style = MaterialTheme.typography.bodyLarge.copy(fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.45f).sp)
     when (t) {
+        TranslationUi.Skipped -> Unit
         TranslationUi.NoModel -> Column {
             Text("Sem modelo de tradução instalado: a frase original, a voz e o IPA continuam disponíveis.", style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary)
             TextButton(onClick = onOpenSettings, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Ver opções de tradução") }

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.virgil.core.model.AppPreferences
 import app.virgil.core.model.ReadingPreferences
+import app.virgil.core.model.DictionaryPreferences
 import app.virgil.core.model.SpeechPreferences
 import app.virgil.core.model.ThemeMode
 import app.virgil.core.model.WidgetRefresh
@@ -45,6 +46,7 @@ class PreferencesStore(context: Context) {
         val widgetExample = booleanPreferencesKey("widget_example")
         val dailyReviewLimit = intPreferencesKey("daily_review_limit")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val dictFirst = booleanPreferencesKey("dictionary_first")
         val speechAuto = booleanPreferencesKey("speech_auto_play")
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
@@ -79,6 +81,7 @@ class PreferencesStore(context: Context) {
                     rate = p[K.speechRate] ?: d.speech.rate,
                     voices = decodeVoices(p[K.speechVoices]),
                 ),
+                dictionary = DictionaryPreferences(dictionaryFirst = p[K.dictFirst] ?: d.dictionary.dictionaryFirst),
             )
         }
 
@@ -90,6 +93,7 @@ class PreferencesStore(context: Context) {
     suspend fun setDailyReviewLimit(value: Int) = store.edit { it[K.dailyReviewLimit] = value.coerceIn(5, 500) }
     suspend fun setOnboardingDone() = store.edit { it[K.onboardingDone] = true }
     suspend fun setSpeechAutoPlay(value: Boolean) = store.edit { it[K.speechAuto] = value }
+    suspend fun setDictionaryFirst(value: Boolean) = store.edit { it[K.dictFirst] = value }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }
 

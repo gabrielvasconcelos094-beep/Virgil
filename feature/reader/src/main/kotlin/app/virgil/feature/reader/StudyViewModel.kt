@@ -79,6 +79,7 @@ class StudyViewModel(
     private val translator: Translator? = null,
     private val speech: SpeechEngine? = null,
     private val ipa: IpaSource? = null,
+    private val dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(StudyUiState(mode = mode))
     val state: StateFlow<StudyUiState> = _state.asStateFlow()
@@ -94,6 +95,7 @@ class StudyViewModel(
     private var prefetchJob: Job? = null
     private var lookupJob: Job? = null
     private var ipaJob: Job? = null
+    private var dictJob: Job? = null
     /** Traduções já obtidas nesta sessão (o cache persistente fica no motor). */
     private val done = HashMap<String, String>()
     private val position = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -280,7 +282,7 @@ class StudyViewModel(
         val speechId = "word:${s.index}:${w.first}"
         val showIpa = ipa != null && prefs.value?.speech?.showIpa != false
         prefetchJob?.cancel()
-        lookupJob?.cancel(); ipaJob?.cancel()
+        lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }
         if (prefs.value?.speech?.autoPlay != false) say(term, speechId)
@@ -291,10 +293,47 @@ class StudyViewModel(
                 _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(ipa = p?.let { IpaUi.Found(it.ipa, it.note) } ?: IpaUi.Missing) ?: st.lookup) }
             }
         }
+        dictJob?.cancel()
+        val language = opened?.language ?: Language.EN_GB
+        if (dictionary?.hasDictionaryFor(language) == true) {
+            val dictionaryFirst = prefs.value?.dictionary?.dictionaryFirst != false
+            dictJob = viewModelScope.launch {
+                val hits = runCatching { dictionary.lookup(language, term) }.getOrDefault(emptyList())
+                _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: st.lookup) }
+                if (_state.value.lookup?.selection != sel) return@launch
+                if (dictionaryFirst && hits.isNotEmpty()) {
+                    _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: st.lookup) }
+                    if (prefs.value?.autoSaveLookups == true) saveWord()
+                } else beginWordTranslation(sel, term, context, s.chapterIndex)
+            }
+            return
+        }
+        beginWordTranslation(sel, term, context, s.chapterIndex)
+    }
+
+    fun translateInContext() {
+        val l = _state.value.lookup ?: return
+        _state.update { st -> st.copy(lookup = st.lookup?.copy(translation = TranslationUi.Working)) }
+        beginWordTranslation(l.selection, l.text, l.context, _state.value.chapterIndex)
+    }
+
+    fun openDictionaryEntry(dictionaryId: String, position: Long) {
+        val sel = _state.value.lookup?.selection ?: return
+        viewModelScope.launch {
+            val hit = runCatching { dictionary?.entryAt(dictionaryId, position) }.getOrNull() ?: return@launch
+            _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(dictionary = listOf(hit)) ?: st.lookup) }
+        }
+    }
+
+    private fun beginWordTranslation(sel: TextSelection, term: String, context: String?, chapterIndex: Int) {
         val t = translator ?: return
-        if (!engineAvailable()) return
+        if (!engineAvailable()) {
+            _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.NoModel) ?: st.lookup) }
+            return
+        }
+        lookupJob?.cancel()
         lookupJob = viewModelScope.launch {
-            t.translate(TranslationRequest(SelectionKind.Word, opened?.language ?: Language.EN_GB, term, context, opened?.book?.id, s.chapterIndex)).collect { ev ->
+            t.translate(TranslationRequest(SelectionKind.Word, opened?.language ?: Language.EN_GB, term, context, opened?.book?.id, chapterIndex)).collect { ev ->
                 val ui = when (ev) {
                     TranslationEvent.Started -> TranslationUi.Working
                     is TranslationEvent.Partial -> TranslationUi.Streaming(ev.text)
@@ -316,7 +355,7 @@ class StudyViewModel(
     }
 
     fun closeLookup() {
-        lookupJob?.cancel(); ipaJob?.cancel()
+        lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
         if (_state.value.lookup != null) speech?.stop()
         _state.update { it.copy(lookup = null) }
         if (_state.value.translation !is TranslationUi.Ready) translateCurrent()
@@ -333,7 +372,7 @@ class StudyViewModel(
         viewModelScope.launch {
             vocabulary.saveLookup(
                 term = l.text, language = book.language ?: Language.EN_GB, kind = SelectionKind.Word,
-                translation = (l.translation as? TranslationUi.Ready)?.text, sentence = l.context, sentenceTranslation = sentenceTranslation,
+                translation = savedTranslation(l), sentence = l.context, sentenceTranslation = sentenceTranslation,
                 bookId = book.book.id, chapterIndex = s.chapterIndex, charOffset = block.start + u.start + l.selection.start,
             )
             _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: st.lookup) }

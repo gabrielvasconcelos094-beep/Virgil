@@ -41,6 +41,7 @@ data class AppPreferences(
     val dailyReviewLimit: Int = 40,
     val onboardingDone: Boolean = false,
     val speech: SpeechPreferences = SpeechPreferences(),
+    val dictionary: DictionaryPreferences = DictionaryPreferences(),
 )
 
 /**
@@ -53,4 +54,12 @@ data class SpeechPreferences(
     val showIpa: Boolean = true,
     val rate: Float = 0.9f,
     val voices: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Dicionários importados. [dictionaryFirst]: nas consultas de palavra com verbete no dicionário, mostrar só o dicionário
+ * (instantâneo) e deixar a tradução contextual por IA sob demanda — evita carregar o modelo e economiza bateria.
+ */
+data class DictionaryPreferences(
+    val dictionaryFirst: Boolean = true,
 )

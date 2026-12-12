@@ -50,6 +50,8 @@ sealed interface TranslationUi {
     data class Streaming(val text: String) : TranslationUi
     data class Ready(val text: String, val fromCache: Boolean) : TranslationUi
     data class Failed(val message: String) : TranslationUi
+    /** Palavra respondida pelo dicionário importado; a tradução contextual por IA fica sob demanda. */
+    data object Skipped : TranslationUi
 }
 
 /** Transcrição no cartão: ainda buscando, ausente no dicionário, ou encontrada. */
@@ -68,6 +70,8 @@ data class LookupUi(
     val ipa: IpaUi = IpaUi.Missing,
     /** Id do pedido de fala desta seleção (para o botão mostrar "tocando"). */
     val speechId: String = "",
+    /** Verbetes dos dicionários importados (vazio = nenhum dicionário ativo ou palavra ausente). */
+    val dictionary: List<app.virgil.engine.dictionary.DictionaryHit> = emptyList(),
 )
 
 /** Pedido de rolagem: ir ao bloco, com fração dentro dele (restaurar posição, sumário, marcador). */
@@ -103,10 +107,12 @@ class ReaderViewModel(
     private val translator: Translator? = null,
     private val speech: SpeechEngine? = null,
     private val ipa: IpaSource? = null,
+    private val dictionary: app.virgil.engine.dictionary.DictionarySource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private var translateJob: Job? = null
     private var ipaJob: Job? = null
+    private var dictJob: Job? = null
 
     /** Id do que está sendo falado agora (null = silêncio). */
     val speaking: StateFlow<String?> = speech?.speaking ?: MutableStateFlow(null)
@@ -343,7 +349,49 @@ class ReaderViewModel(
                 _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(ipa = ui) ?: s.lookup) }
             }
         }
-        if (!translate || !available || translator == null) return
+        dictJob?.cancel()
+        val language = opened?.language ?: Language.EN_GB
+        if (translate && sel.kind == SelectionKind.Word && dictionary?.hasDictionaryFor(language) == true) {
+            val dictionaryFirst = prefs.value?.dictionary?.dictionaryFirst != false
+            dictJob = viewModelScope.launch {
+                val hits = runCatching { dictionary.lookup(language, text) }.getOrDefault(emptyList())
+                _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(dictionary = hits) ?: s.lookup) }
+                if (_state.value.lookup?.selection != sel) return@launch
+                if (dictionaryFirst && hits.isNotEmpty()) {
+                    _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = TranslationUi.Skipped) ?: s.lookup) }
+                    if (prefs.value?.autoSaveLookups == true) saveSelection()
+                } else beginTranslation(sel, text, context, translate)
+            }
+            return
+        }
+        beginTranslation(sel, text, context, translate)
+    }
+
+    /** Referência cruzada tocada num verbete: substitui os verbetes do cartão pelo verbete de destino. */
+    fun openDictionaryEntry(dictionaryId: String, position: Long) {
+        val sel = _state.value.lookup?.selection ?: return
+        viewModelScope.launch {
+            val hit = runCatching { dictionary?.entryAt(dictionaryId, position) }.getOrNull() ?: return@launch
+            _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(dictionary = listOf(hit)) ?: s.lookup) }
+        }
+    }
+
+    /** Botão "Traduzir no contexto" do cartão: roda o modelo para a palavra que o dicionário já respondeu. */
+    fun translateInContext() {
+        val l = _state.value.lookup ?: return
+        _state.update { s -> s.copy(lookup = s.lookup?.copy(translation = TranslationUi.Working)) }
+        beginTranslation(l.selection, l.text, l.context, true, force = true)
+    }
+
+    private fun beginTranslation(sel: TextSelection, text: String, context: String?, translate: Boolean, force: Boolean = false) {
+        val available = translator?.status?.value.let { it != null && it !is EngineStatus.NoModel && it !is EngineStatus.Unsupported }
+        if (!translate || translator == null) return
+        if (!available) {
+            val ui = if (translator.status.value is EngineStatus.Unsupported) TranslationUi.Failed((translator.status.value as EngineStatus.Unsupported).reason) else TranslationUi.NoModel
+            _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(translation = ui) ?: s.lookup) }
+            return
+        }
+        translateJob?.cancel()
         sessionLookups++
         val book = opened
         val request = TranslationRequest(
@@ -394,6 +442,7 @@ class ReaderViewModel(
     fun clearSelection() {
         speech?.stop()
         ipaJob?.cancel()
+        dictJob?.cancel()
         translateJob?.cancel()
         lastWordSelection = null
         dragAnchor = null
@@ -408,7 +457,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             vocabulary.saveLookup(
                 term = l.text, language = book.language ?: Language.EN_GB, kind = l.selection.kind,
-                translation = (l.translation as? TranslationUi.Ready)?.text, sentence = l.context, sentenceTranslation = null,
+                translation = savedTranslation(l), sentence = l.context, sentenceTranslation = null,
                 bookId = book.book.id, chapterIndex = _state.value.chapterIndex, charOffset = block.start + l.selection.start,
             )
             _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: s.lookup) }

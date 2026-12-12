@@ -59,6 +59,8 @@ internal fun LookupCard(
     speech: SpeechControls? = null,
     /** Nos modos frase/parágrafo a unidade já está na tela: só a palavra é consultada. */
     showKinds: Boolean = true,
+    onTranslateInContext: () -> Unit = {},
+    onOpenDictionaryEntry: (dictionaryId: String, position: Long) -> Unit = { _, _ -> },
 ) {
     val clipboard = LocalClipboardManager.current
     val isTerm = l.selection.kind == SelectionKind.Word || l.selection.kind == SelectionKind.Expression
@@ -87,7 +89,11 @@ internal fun LookupCard(
                     Text(l.text, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VirgilFonts.Literata), color = Virgil.colors.textPrimary)
                 }
                 Spacer(Modifier.height(Spacing.sm))
-                TranslationArea(l.translation, isTerm, onOpenSettings)
+                if (isTerm && l.dictionary.isNotEmpty()) {
+                    DictionaryBlock(l.dictionary, onOpenDictionaryEntry)
+                    Spacer(Modifier.height(Spacing.sm))
+                }
+                TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)
                 if (isTerm && l.context != null && l.context != l.text) {
                     Spacer(Modifier.height(Spacing.md))
                     VirgilDivider()
@@ -162,8 +168,11 @@ private fun VoiceNotice(s: SpeechControls) {
 }
 
 @Composable
-private fun TranslationArea(t: TranslationUi, isTerm: Boolean, onOpenSettings: () -> Unit) {
+private fun TranslationArea(t: TranslationUi, isTerm: Boolean, onOpenSettings: () -> Unit, onTranslateInContext: () -> Unit) {
     when (t) {
+        TranslationUi.Skipped -> TextButton(onClick = onTranslateInContext, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            Text("Traduzir no contexto (IA)")
+        }
         TranslationUi.NoModel -> Column {
             Text(
                 "Tradução local ainda não disponível: nenhum modelo de tradução instalado.",

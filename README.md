@@ -22,6 +22,7 @@ Livros em português também podem ser lidos.
 | 5 | Vocabulário a partir do leitor, revisão FSRS, widget, estatísticas | ✅ |
 | 6 | Polimento, verificação, testes de ponta a ponta, APK | ✅ (medições no aparelho pendentes) |
 | 0.2 | Pronúncia, IPA, modos Frase/Parágrafo, velocidade da tradução, CEFR calibrado | ✅ ([relatório](docs/entrega-0.2.md)) |
+| 0.3 | Importação de dicionários do Kindle (MOBI), consulta instantânea e offline | ✅ ([relatório](docs/entrega-0.3.md)) |
 
 O que já funciona de verdade nesta versão:
 
@@ -61,7 +62,7 @@ O que já funciona de verdade nesta versão:
 
 ## Instalação
 
-1. Baixe o APK (`dist/Virgil-0.2.0.apk`, ou `app/build/outputs/apk/release/app-release.apk` após
+1. Baixe o APK (`dist/Virgil-0.3.0.apk`, ou `app/build/outputs/apk/release/app-release.apk` após
    compilar) para o celular Android (9 ou superior, ARM64).
 2. Abra o arquivo e permita "instalar apps desta fonte" quando o Android pedir.
 3. Abra o Virgil. Em **Configurações → Tradução**, baixe o modelo recomendado para o seu aparelho
@@ -104,6 +105,7 @@ Detalhes e justificativas em [docs/entrega.md](docs/entrega.md).
 
 ## Documentação
 
+- [Relatório da versão 0.3](docs/entrega-0.3.md) — dicionários do Kindle importáveis ([ADR-0008](docs/adr/0008-dicionarios-kindle.md))
 - [Relatório da versão 0.2](docs/entrega-0.2.md) — pronúncia, IPA, modos de estudo, latência, CEFR
 - [Relatório de entrega 0.1](docs/entrega.md) — o que foi feito, verificado e o que falta
 - [Diagnóstico da análise CEFR](docs/cefr-diagnostico.md) · [Latência da tradução](docs/benchmark/2026-11-latencia.md)

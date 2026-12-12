@@ -222,6 +222,48 @@ class ReaderTest {
         assertThat(saved.single().translation).isEqualTo("respondeu")
     }
 
+    /** Dicionário importado: a palavra é respondida na hora, sem chamar o modelo; a IA fica a um toque. */
+    @Test fun dicionarioImportadoResponderAntesDaIA() {
+        val log = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val fake = object : Translator by FakeTranslator() {
+            override fun translate(request: TranslationRequest) = flow {
+                log += "traducao:${request.text}"
+                emit(TranslationEvent.Started)
+                emit(TranslationEvent.Done("respondeu-ia", fromCache = false, millis = 5))
+            }
+        }
+        val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder("dicts"), tmp.newFolder("dcache"))
+        val bytes = MiniMobi.build("Mini EN-PT / Teste", 9, 0x16, listOf(MiniMobi.Word("reply", "<i>v.</i> responder; <i>n.</i> resposta")))
+        runBlocking { lib.import("mini.mobi") { java.io.ByteArrayInputStream(bytes) } }
+        assertThat(lib.dictionaries.value).hasSize(1)
+        compose.setContent {
+            VirgilTheme(ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
+                        preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
+                        translator = fake, imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        dictionary = lib,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mr. Bennet replied that he had not.").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.42f, height / 2f))
+        }
+        // "replied" não consta no dicionário: a forma base é deduzida e SINALIZADA como aproximada.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("reply v. responder; n. resposta").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("forma base provável (deduzida, não consta no dicionário)").assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir no contexto (IA)").fetchSemanticsNodes().isNotEmpty() }
+        assertThat(log).isEmpty()                                   // o modelo não foi chamado
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario.png")
+        compose.onNodeWithText("Traduzir no contexto (IA)").performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu-ia").fetchSemanticsNodes().isNotEmpty() }
+        assertThat(log).containsExactly("traducao:replied")
+        lib.close()
+    }
+
     /** Tradutor que devolve "[pt] texto" e registra os pedidos (para verificar pré-tradução e contexto). */
     private class EchoTranslator : Translator {
         override val status = MutableStateFlow<EngineStatus>(EngineStatus.Ready(ModelCatalog.TranslateGemma4B))

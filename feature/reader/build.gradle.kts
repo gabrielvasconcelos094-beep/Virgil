@@ -12,4 +12,5 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":engine:translation"))
     implementation(project(":engine:speech"))
+    implementation(project(":engine:dictionary"))
 }
