@@ -44,6 +44,7 @@ interface VocabularyDao {
           AND (:state IS NULL OR v.state = :state)
           AND (:since IS NULL OR v.created_at >= :since)
           AND (:query IS NULL OR v.term_key LIKE '%' || :query || '%' OR v.translation LIKE '%' || :query || '%')
+          AND v.origin = 'Tap'
         ORDER BY v.created_at DESC
         """,
     )
@@ -96,11 +97,41 @@ interface VocabularyDao {
         }
     }
 
-    @Query("SELECT COUNT(*) FROM vocabulary")
+    @Query("SELECT COUNT(*) FROM vocabulary WHERE origin = 'Tap'")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT language, COUNT(*) AS total, SUM(CASE WHEN state = 'Known' THEN 1 ELSE 0 END) AS known FROM vocabulary GROUP BY language")
+    @Query("SELECT language, COUNT(*) AS total, SUM(CASE WHEN state = 'Known' THEN 1 ELSE 0 END) AS known FROM vocabulary WHERE origin = 'Tap' GROUP BY language")
     fun observeByLanguage(): Flow<List<LanguageCount>>
+
+    // ---- palavras que o leitor passou sem consultar (origin = 'Reading', sempre Known)
+
+    /** Insere só as palavras que ainda não existem (por idioma + termo normalizado); as que já existem ficam como estão. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnoring(entries: List<VocabularyEntity>): List<Long>
+
+    /** Dentre [keys], as que já são conhecidas ou ignoradas (para não pré-traduzir o que o leitor já sabe). */
+    @Query("SELECT term_key FROM vocabulary WHERE language = :language AND term_key IN (:keys) AND state IN ('Known', 'Ignored')")
+    suspend fun knownAmong(language: String, keys: List<String>): List<String>
+
+    /** O leitor tocou numa palavra que o app tinha dado como conhecida por leitura: ela volta a ser uma palavra nova dele. */
+    @Query(
+        """
+        UPDATE vocabulary SET origin = 'Tap', state = 'New', mark_kind = 'Meaning', lookup_count = 1, translation = '',
+               book_id = :bookId, chapter_index = :chapterIndex, created_at = :at, updated_at = :at
+        WHERE id = :id AND origin = 'Reading'
+        """,
+    )
+    suspend fun reactivateRead(id: Long, bookId: Long?, chapterIndex: Int?, at: Long): Int
+
+    @Query("SELECT COUNT(*) FROM vocabulary WHERE origin = 'Reading'")
+    fun observeReadCount(): Flow<Int>
+
+    @Query("SELECT language, COUNT(*) AS total, COUNT(*) AS known FROM vocabulary WHERE origin = 'Reading' GROUP BY language")
+    fun observeReadByLanguage(): Flow<List<LanguageCount>>
+
+    /** Esquece o que foi dado como conhecido por leitura. Nunca toca nas palavras consultadas pelo leitor. */
+    @Query("DELETE FROM vocabulary WHERE origin = 'Reading'")
+    suspend fun clearRead(): Int
 
     /** Palavra para o widget: escolha pseudoaleatória estável por [seed] entre as não ignoradas. */
     @Query(
@@ -108,7 +139,7 @@ interface VocabularyDao {
         SELECT v.id, v.term, v.lemma, v.language, v.kind, v.translation, v.context_sentence, v.context_translation,
                v.book_id, b.title AS book_title, v.chapter_index, v.created_at, v.lookup_count, v.state, v.note
         FROM vocabulary v LEFT JOIN books b ON b.id = v.book_id
-        WHERE v.state != 'Ignored'
+        WHERE v.state != 'Ignored' AND v.origin = 'Tap'
         ORDER BY (v.id * 2654435761 + :seed) % 1000003
         LIMIT 1
         """,

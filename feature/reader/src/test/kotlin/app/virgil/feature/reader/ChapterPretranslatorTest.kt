@@ -58,6 +58,39 @@ class ChapterPretranslatorTest {
         assertThat(words.none { it.text.length < 3 }).isTrue()       // "a" fica de fora
     }
 
+    /**
+     * Toque no Leitor (contexto = sentenceAround), toque no Estudo (contexto = texto da unidade, vindo de sentences) e o plano do
+     * capítulo precisam gerar a MESMA chave de cache; senão o que foi traduzido antes não seria encontrado ao tocar.
+     */
+    @Test fun planoToqueDoLeitorEToqueDoEstudoGeramAMesmaChaveDeCache() {
+        val spec = app.virgil.engine.translation.ModelCatalog.TranslateGemma4B
+        val amostras = mapOf(
+            Language.EN_GB to "“Oh! Single again,” she said. Mr. Brown didn’t answer; he left at 5 p.m. It was late.",
+            Language.FR to "« Qu’est-ce que c’est ? » dit-il. L’homme s’est levé. Il n’a rien répondu.",
+            Language.DE to "Er sagte: „Das ist gut.“ Dann ging er nach Hause. Es war spät.",
+            Language.ES to "—¿Dónde estás? —preguntó él. No lo sé. Quizá mañana.",
+            Language.IT to "L’uomo disse: «Non lo so». Poi uscì. Era tardi.",
+        )
+        for ((lang, texto) in amostras) {
+            val d = ChapterDoc(0, "T", listOf(Block(BlockType.Paragraph, 0, texto)))
+            val plano = ChapterPretranslator(Fake(), CoroutineScope(Dispatchers.Default)).plan(1, 0, lang, d, 0)
+                .map { it.request }.filter { it.kind == SelectionKind.Word }
+            assertThat(plano).isNotEmpty()
+            val seg = app.virgil.core.text.TextSegmenter(lang)
+            val unidades = seg.sentences(texto).map { texto.substring(it.first, it.last + 1) }
+            for (req in plano) {
+                val pos = texto.indexOf(req.text, texto.indexOf(req.context!!))
+                val toqueLeitor = seg.sentenceAround(texto, pos, pos + req.text.length).let { texto.substring(it.first, it.last + 1) }
+                val toqueEstudo = unidades.single { it == req.context }
+                val chave = app.virgil.engine.translation.LocalTranslationEngine.cacheKey(spec, req)
+                for (ctx in listOf(toqueLeitor, toqueEstudo)) {
+                    val outro = TranslationRequest(SelectionKind.Word, lang, req.text, ctx, 9L, 3)
+                    assertThat(app.virgil.engine.translation.LocalTranslationEngine.cacheKey(spec, outro)).isEqualTo(chave)
+                }
+            }
+        }
+    }
+
     @Test fun comecaDoBlocoPedidoEParaNoErro() {
         val t = Fake(fail = "late"); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
         p.start(1, 0, Language.EN_GB, doc, fromBlock = 1)

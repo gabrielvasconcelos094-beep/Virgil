@@ -137,6 +137,12 @@ data class VocabularyEntity(
     val manual: Boolean = false,
     /** O que o leitor não sabe desta palavra: "Meaning" (significado) ou "Pronunciation" (pronúncia). Marca ativa enquanto o estado não for Known/Ignored. */
     @ColumnInfo(name = "mark_kind", defaultValue = "Meaning") val markKind: String = "Meaning",
+    /**
+     * Como a entrada nasceu: "Tap" (consulta ou inclusão do usuário) ou "Reading" (palavra que o leitor passou sem consultar,
+     * guardada como conhecida). As telas de vocabulário e os números de revisão só consideram "Tap"; tocar numa palavra
+     * "Reading" a devolve para "Tap" como palavra nova.
+     */
+    @ColumnInfo(name = "origin", defaultValue = "'Tap'") val origin: String = "Tap",
 )
 
 /** Histórico de consultas no leitor (inclui frases e parágrafos, que não entram no vocabulário). */
@@ -162,7 +168,7 @@ data class LookupHistoryEntity(
  * Cache de traduções. Chave = hash(modelo, operação, idioma, texto normalizado, contexto).
  * O id do modelo entra na chave: trocar de modelo não reaproveita resultados de outro.
  */
-@Entity(tableName = "translation_cache", indices = [Index("last_used_at")])
+@Entity(tableName = "translation_cache", indices = [Index("last_used_at"), Index("book_id")])
 data class TranslationCacheEntity(
     @PrimaryKey @ColumnInfo(name = "cache_key") val cacheKey: String,
     @ColumnInfo(name = "model_id") val modelId: String,
@@ -175,6 +181,10 @@ data class TranslationCacheEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "last_used_at") val lastUsedAt: Long,
     @ColumnInfo(name = "hit_count") val hitCount: Int = 0,
+    /** Livro de onde veio o pedido (para apagar junto com o livro e para o "fixado"). */
+    @ColumnInfo(name = "book_id", defaultValue = "NULL") val bookId: Long? = null,
+    /** Traduzido por um pedido explícito de capítulo: não sai do cache pela limpeza por uso, só ao apagar o livro ou pelas configurações. */
+    @ColumnInfo(name = "pinned", defaultValue = "0") val pinned: Boolean = false,
 )
 
 /** Estado de agendamento (FSRS) de uma entrada de vocabulário. */

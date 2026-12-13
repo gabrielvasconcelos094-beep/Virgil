@@ -147,18 +147,45 @@ interface TranslationCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: TranslationCacheEntity)
 
+    /** Grava vários resultados numa só transação (a pré-tradução de fundo grava em lote para escrever menos no armazenamento). */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putAll(entries: List<TranslationCacheEntity>)
+
     @Query("UPDATE translation_cache SET last_used_at = :at, hit_count = hit_count + 1 WHERE cache_key = :key")
     suspend fun touch(key: String, at: Long)
 
-    /** Mantém o cache limitado (LRU aproximado). */
-    @Query("DELETE FROM translation_cache WHERE cache_key IN (SELECT cache_key FROM translation_cache ORDER BY last_used_at DESC LIMIT -1 OFFSET :keep)")
+    /** Um pedido explícito de capítulo encontrou o resultado já no cache: fixa-o junto com o resto do capítulo. */
+    @Query("UPDATE translation_cache SET pinned = 1, book_id = :bookId WHERE cache_key = :key AND pinned = 0")
+    suspend fun pin(key: String, bookId: Long)
+
+    /** Mantém o cache limitado (LRU aproximado). Linhas fixadas nunca entram na conta. */
+    @Query(
+        """
+        DELETE FROM translation_cache WHERE pinned = 0 AND cache_key IN (
+            SELECT cache_key FROM translation_cache WHERE pinned = 0 ORDER BY last_used_at DESC LIMIT -1 OFFSET :keep
+        )
+        """,
+    )
     suspend fun trim(keep: Int)
+
+    @Query("SELECT COUNT(*) FROM translation_cache WHERE pinned = 0")
+    suspend fun unpinnedCount(): Int
+
+    @Query("DELETE FROM translation_cache WHERE book_id = :bookId")
+    suspend fun deleteForBook(bookId: Long)
 
     @Query("DELETE FROM translation_cache")
     suspend fun clear()
 
     @Query("SELECT COUNT(*) FROM translation_cache")
     fun observeSize(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM translation_cache WHERE pinned = 1")
+    fun observePinned(): Flow<Int>
+
+    /** Tamanho aproximado do que está guardado (texto de origem e resultado + chave de 64 caracteres). */
+    @Query("SELECT COALESCE(SUM(LENGTH(cache_key) + LENGTH(source_text) + LENGTH(result)), 0) FROM translation_cache")
+    fun observeApproxBytes(): Flow<Long>
 }
 
 @Dao

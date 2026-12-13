@@ -32,7 +32,7 @@ import app.virgil.core.database.entity.TranslationCacheEntity
 import app.virgil.core.database.entity.VocabularyEntity
 
 @Database(
-    version = 4,
+    version = 5,
     exportSchema = true,
     entities = [
         BookEntity::class, ChapterEntity::class, TocEntryEntity::class, ReadingPositionEntity::class,
@@ -42,8 +42,9 @@ import app.virgil.core.database.entity.VocabularyEntity
     ],
     // v2: books.analysis_error (motivo de falha da análise de dificuldade).
     // v3: vocabulary.mark_kind (o que o leitor não sabe da palavra marcada: significado ou pronúncia).
-        // v4: chapter_audio (áudios de capítulo gerados no aparelho).
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    // v4: chapter_audio (áudios de capítulo gerados no aparelho).
+    // v5: vocabulary.origin (palavra consultada x palavra passada na leitura) e translation_cache.book_id/pinned (capítulos fixados).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 abstract class VirgilDatabase : RoomDatabase() {
     abstract fun books(): BookDao

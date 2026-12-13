@@ -40,6 +40,8 @@ data class TranslationRequest(
     val chapterIndex: Int? = null,
     /** Trabalho de fundo (tradução à frente): nunca cancela nem atrasa um toque do leitor; é interrompido se um toque chegar. */
     val background: Boolean = false,
+    /** Pedido explícito de capítulo ("Traduzir este capítulo agora"): o resultado fica fixado no cache e não sai pela limpeza por uso. */
+    val pin: Boolean = false,
 )
 
 sealed interface TranslationEvent {
@@ -98,6 +100,14 @@ class LocalTranslationEngine(
     private var sessionModel: ModelSpec? = null
     private val generation = AtomicLong(0)
     private var unloadJob: Job? = null
+    private val cache = TranslationCache(db, clock)
+    private var flushJob: Job? = null
+
+    /** Grava o que o trabalho de fundo deixou na fila depois de uma pausa (ou já, se o leitor saiu). */
+    private fun scheduleFlush(afterMs: Long = 2_000L) {
+        flushJob?.cancel()
+        flushJob = scope.launch { delay(afterMs); withContext(Dispatchers.IO) { cache.flush() } }
+    }
 
     private val _status = MutableStateFlow<EngineStatus>(EngineStatus.NoModel)
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -126,10 +136,16 @@ class LocalTranslationEngine(
             val spec = models.installed.value
             if (spec == null) { send(TranslationEvent.Failed("Nenhum modelo de tradução instalado.")); return@launch }
             val key = cacheKey(spec, request)
-            withContext(Dispatchers.IO) { db.translationCache().get(key) }?.let { hit ->
-                withContext(Dispatchers.IO) { db.translationCache().touch(key, clock()) }
-                send(TranslationEvent.Done(hit.result, fromCache = true, millis = 0))
-                history(request, hit.result, true, 0)
+            withContext(Dispatchers.IO) { cache.find(key) }?.let { hit ->
+                // Só o leitor consulta de verdade: o trabalho de fundo relê o cache o tempo todo (a janela que acompanha a leitura)
+                // e não pode gravar "uso" nem histórico a cada leitura.
+                if (!bg) {
+                    withContext(Dispatchers.IO) { cache.touch(key) }
+                    history(request, hit, true, 0)
+                } else if (request.pin && request.bookId != null) {
+                    withContext(Dispatchers.IO) { cache.pin(key, request.bookId) }
+                }
+                send(TranslationEvent.Done(hit, fromCache = true, millis = 0))
                 return@launch
             }
             send(TranslationEvent.Started)
@@ -141,12 +157,14 @@ class LocalTranslationEngine(
             when (outcome) {
                 is Outcome.Text -> {
                     val elapsed = clock() - started
-                    withContext(Dispatchers.IO) {
-                        db.translationCache().put(TranslationCacheEntity(key, spec.id, request.kind.name, request.language.tag, request.text, outcome.value, null, clock(), clock()))
-                        db.translationCache().trim(keep = 20_000)
-                    }
+                    val entry = TranslationCacheEntity(
+                        key, spec.id, request.kind.name, request.language.tag, request.text, outcome.value, null, clock(), clock(),
+                        bookId = request.bookId, pinned = request.pin && request.bookId != null,
+                    )
+                    val wroteNow = withContext(Dispatchers.IO) { cache.store(entry, deferred = bg) }
+                    if (!wroteNow) scheduleFlush()
                     send(TranslationEvent.Done(outcome.value, fromCache = false, millis = elapsed))
-                    history(request, outcome.value, false, elapsed)
+                    if (!bg) history(request, outcome.value, false, elapsed)
                 }
                 is Outcome.Error -> send(TranslationEvent.Failed(outcome.message))
                 Outcome.Cancelled -> {}
@@ -245,6 +263,7 @@ class LocalTranslationEngine(
     }
 
     override fun release() {
+        scheduleFlush(afterMs = 0)
         unloadJob?.cancel()
         unloadJob = scope.launch {
             delay(idleUnloadMillis)
@@ -254,6 +273,7 @@ class LocalTranslationEngine(
 
     /** Chamado pela Application em onTrimMemory: sob pressão, libera o modelo se estiver ocioso. */
     fun onTrimMemory(level: Int) {
+        if (level == 20 /* UI_HIDDEN */) scheduleFlush(afterMs = 0)
         if (level >= 15 /* TRIM_MEMORY_RUNNING_CRITICAL */ || level == 20 /* UI_HIDDEN */) {
             scope.launch { if (lock.tryLock()) try { withContext(inference) { unloadLocked() } } finally { lock.unlock() } }
         }

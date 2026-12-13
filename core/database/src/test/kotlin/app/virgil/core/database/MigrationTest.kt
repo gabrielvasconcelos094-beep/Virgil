@@ -127,4 +127,40 @@ class MigrationTest {
         assertThat(room.chapterAudio().observeLibrary().first()).isEmpty()    // o livro leva os áudios em cascata
         room.close()
     }
+    @Test fun `v4 para v5 mantem vocabulario e cache e acrescenta origem, livro e fixado`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v4.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/4.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL(
+                "INSERT INTO vocabulary (term, term_key, lemma, language, kind, translation, context_sentence, context_translation, book_id, chapter_index, char_offset, created_at, updated_at, lookup_count, state, note, manual, mark_kind) " +
+                    "VALUES ('bright', 'bright', NULL, 'en-GB', 'Word', 'brilhante', NULL, NULL, NULL, NULL, NULL, 1, 1, 2, 'Learning', NULL, 0, 'Meaning')",
+            )
+            db.execSQL("INSERT INTO vocabulary (term, term_key, lemma, language, kind, translation, context_sentence, context_translation, book_id, chapter_index, char_offset, created_at, updated_at, lookup_count, state, note, manual, mark_kind) VALUES ('house', 'house', NULL, 'en-GB', 'Word', 'casa', NULL, NULL, NULL, NULL, NULL, 1, 1, 1, 'Known', NULL, 0, 'Meaning')")
+            db.execSQL("INSERT INTO translation_cache (cache_key, model_id, kind, language, source_text, result, secondary_result, created_at, last_used_at, hit_count) VALUES ('k1', 'm', 'Word', 'en-GB', 'bright', 'brilhante', NULL, 1, 1, 3)")
+            db.version = 4
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        // o que já existia continua igual e ganha os valores padrão
+        val v = room.vocabulary().find("en-GB", "bright")!!
+        assertThat(v.translation).isEqualTo("brilhante")
+        assertThat(v.state).isEqualTo("Learning")
+        assertThat(v.origin).isEqualTo("Tap")
+        assertThat(room.vocabulary().find("en-GB", "house")!!.origin).isEqualTo("Tap")
+        val c = room.translationCache().get("k1")!!
+        assertThat(c.result).isEqualTo("brilhante")
+        assertThat(c.hitCount).isEqualTo(3)
+        assertThat(c.pinned).isFalse()
+        assertThat(c.bookId).isNull()
+        assertThat(room.vocabulary().observeCount().first()).isEqualTo(2)
+        room.close()
+    }
 }
