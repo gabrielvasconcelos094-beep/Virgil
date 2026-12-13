@@ -194,7 +194,7 @@ class StudyViewModel(
     fun next() {
         val s = _state.value
         if (s.index < s.units.lastIndex) show(s.index + 1)
-        else if (s.chapterIndex < s.chapterCount - 1) { stopAll(); loadChapter(s.chapterIndex + 1) }
+        else if (s.chapterIndex < s.chapterCount - 1) { doc?.let { trackReading(s, it.charCount) }; stopAll(); loadChapter(s.chapterIndex + 1) }
     }
 
     fun previous() {
@@ -207,7 +207,8 @@ class StudyViewModel(
         val s = _state.value
         val unit = s.units.getOrNull(i) ?: return
         stopAll()
-        trackReading(s, unit)
+        doc?.let { d -> trackReading(s, d.blocks[unit.blockIndex].start + unit.start) }
+        unitHadTranslation = s.translationVisible
         // A tradução da unidade anterior não pode ficar na tela: usa a do cache ou espera (a tradução pode estar desligada).
         val cached = done["${s.chapterIndex}:${unit.blockIndex}:${unit.start}"]?.let { TranslationUi.Ready(it, fromCache = true) }
         _state.update { it.copy(index = i, lookup = null, translation = cached ?: TranslationUi.Working, progress = progressOf(it.chapterIndex, i, it.units.size, it.chapterCount)) }
@@ -221,14 +222,17 @@ class StudyViewModel(
      * tenha ficado nela um tempo plausível de leitura e a tradução automática estivesse desligada (com a tradução na tela
      * não dá para saber o que ele entendeu sozinho). Voltar ou recomeçar um capítulo só reposiciona.
      */
-    private fun trackReading(s: StudyUiState, shown: StudyUnit) {
+    private fun trackReading(s: StudyUiState, offset: Int) {
         val d = doc; val book = opened
         if (d == null || book == null || prefs.value?.knownByReading != true) { reading.reset(); return }
-        val offset = d.blocks[shown.blockIndex].start + shown.start
+        val count = !unitHadTranslation && !s.translationVisible
         viewModelScope.launch {
-            runCatching { reading.settle(d, s.chapterIndex, offset, book.language ?: Language.EN_GB, segmenter, book.book.id, count = !s.translationVisible) }
+            runCatching { reading.settle(d, s.chapterIndex, offset, book.language ?: Language.EN_GB, segmenter, book.book.id, count = count) }
         }
     }
+
+    /** A unidade atual teve a tradução na tela em algum momento (mesmo que depois desligada): o leitor não leu sozinho. */
+    private var unitHadTranslation = false
 
     private fun progressOf(chapter: Int, index: Int, units: Int, chapters: Int): Float =
         if (chapters <= 0 || units <= 0) 0f else ((chapter + (index + 1f) / units) / chapters).coerceIn(0f, 1f)
@@ -302,6 +306,7 @@ class StudyViewModel(
     /** Botão de traduzir sob a frase: liga ou desliga a tradução automática (vale para as próximas unidades também). */
     fun toggleTranslation() {
         val on = !autoTranslate()
+        if (on) unitHadTranslation = true
         _state.update { it.copy(translationVisible = on) }
         viewModelScope.launch { prefsRepo.update { setAutoTranslateUnits(on) } }
     }
@@ -371,7 +376,7 @@ class StudyViewModel(
             sel, term, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
             create = { createEntry(sel, term, context, null) },
             onSaved = { saved -> _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: st.lookup) } },
-            revive = { vocabulary.reactivateIfRead(term, opened?.language ?: Language.EN_GB, opened?.book?.id, s.chapterIndex) },
+            readWord = { vocabulary.onTapReadWord(term, opened?.language ?: Language.EN_GB, opened?.book?.id, s.chapterIndex, keep = prefs.value?.autoSaveLookups != false) },
         )
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }

@@ -1,5 +1,6 @@
 package app.virgil.feature.reader
 
+import app.virgil.core.data.ReadWordTap
 import app.virgil.core.data.VocabularyRepository
 import app.virgil.core.model.Language
 import app.virgil.core.model.MarkKind
@@ -38,18 +39,21 @@ internal class WordMarker(
         autoSave: Boolean,
         create: suspend () -> Long,
         onSaved: (Boolean) -> Unit,
-        /** Devolve true se a palavra estava guardada só como "conhecida por leitura" e voltou a ser uma palavra nova do leitor. */
-        revive: suspend () -> Boolean = { false },
+        /** O que fazer se a palavra estava guardada só como "conhecida por leitura" (ver [ReadWordTap]). */
+        readWord: suspend () -> ReadWordTap = { ReadWordTap.NotRead },
     ) {
         reset()
         selection = sel
         job = scope.launch {
-            val existing = vocabulary.findByTerm(term, language)
+            val found0 = vocabulary.findByTerm(term, language)
+            val tap = if (found0 != null) readWord() else ReadWordTap.NotRead
+            // Salvamento automático desligado: a palavra de leitura é esquecida (volta a ser traduzida), não vira entrada do vocabulário.
+            val existing = if (tap == ReadWordTap.Forgotten) null else found0
             val found: Long?
             val isNew: Boolean
             val saved: Boolean
             when {
-                existing != null -> { found = existing.first; isNew = revive(); saved = true }
+                existing != null -> { found = existing.first; isNew = tap == ReadWordTap.Revived; saved = true }
                 autoSave -> { found = create(); isNew = true; saved = true }
                 else -> { found = null; isNew = false; saved = false }
             }

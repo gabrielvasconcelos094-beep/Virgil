@@ -127,6 +127,9 @@ interface VocabularyDao {
     )
     suspend fun reactivateRead(id: Long, bookId: Long?, chapterIndex: Int?, at: Long): Int
 
+    @Query("DELETE FROM vocabulary WHERE id = :id AND origin = 'Reading'")
+    suspend fun deleteIfRead(id: Long): Int
+
     @Query("SELECT COUNT(*) FROM vocabulary WHERE origin = 'Reading'")
     fun observeReadCount(): Flow<Int>
 

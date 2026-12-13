@@ -192,7 +192,7 @@ class ReadingProgressTest {
         val sel = TextSelection(0, 8, 18, SelectionKind.Word)
         wm.begin(sel, "lighthouse", Language.EN_GB, autoSave = true,
             create = { error("não devia criar outra linha") }, onSaved = { saved = it },
-            revive = { vocab.reactivateIfRead("lighthouse", Language.EN_GB, null, null) })
+            readWord = { vocab.onTapReadWord("lighthouse", Language.EN_GB, null, null, keep = true) })
         wm.ensure(sel) { error("não devia criar") }                  // aguarda o ciclo terminar
         assertThat(saved).isTrue()
         wm.fill(sel, "farol")
@@ -201,6 +201,28 @@ class ReadingProgressTest {
         assertThat(after.origin).isEqualTo("Tap"); assertThat(after.state).isEqualTo("New")
         assertThat(after.translation).isEqualTo("farol")             // preenchida: o toque a trata como palavra nova
         assertThat(db.vocabulary().observeCount().first()).isEqualTo(1)
+    }
+
+    @Test fun comSalvamentoAutomaticoDesligadoTocarEmPalavraDeLeituraApagaALinhaEmVezDeCriarEntrada() = runBlocking<Unit> {
+        val m = marker(); m.at(0); m.at(p2)
+        val wm = WordMarker(CoroutineScope(Dispatchers.Unconfined), vocab)
+        var saved: Boolean? = null
+        val sel = TextSelection(0, 8, 18, SelectionKind.Word)
+        wm.begin(sel, "lighthouse", Language.EN_GB, autoSave = false,
+            create = { error("sem salvamento automático não cria") }, onSaved = { saved = it },
+            readWord = { vocab.onTapReadWord("lighthouse", Language.EN_GB, null, null, keep = false) })
+        wm.fill(sel, "farol")                                       // aguarda o ciclo
+        assertThat(saved).isFalse()
+        assertThat(db.vocabulary().find("en-GB", "lighthouse")).isNull()          // deixa de contar como conhecida
+        assertThat(db.vocabulary().observeCount().first()).isEqualTo(0)          // e não virou entrada do vocabulário
+    }
+
+    @Test fun ultimaPaginaDoCapituloContaAoViraroCapitulo() = runBlocking<Unit> {
+        val m = marker()
+        m.at(0); m.at(p3)                                            // lê até o último "bloco"
+        now += 20_000
+        assertThat(m.settle(doc, 0, doc.charCount, Language.EN_GB, seg, null)).isGreaterThan(0)
+        assertThat(db.vocabulary().knownAmong("en-GB", listOf("fog", "silence", "followed"))).containsExactly("fog", "silence", "followed")
     }
 
     @Test fun marcarOuSalvarUmaPalavraDeLeituraTambemAReativa() = runBlocking<Unit> {

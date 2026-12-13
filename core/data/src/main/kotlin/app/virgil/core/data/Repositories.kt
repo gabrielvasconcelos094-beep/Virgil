@@ -36,6 +36,8 @@ data class VocabularyFilter(
     val query: String? = null,
 )
 
+enum class ReadWordTap { NotRead, Revived, Forgotten }
+
 class VocabularyRepository(private val db: VirgilDatabase, private val clock: () -> Long = System::currentTimeMillis) {
     fun entries(filter: VocabularyFilter): Flow<List<VocabularyEntry>> =
         db.vocabulary().observe(
@@ -74,11 +76,19 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
         return db.vocabulary().insertAllIgnoring(entries).count { it != -1L }
     }
 
-    /** Se a palavra está guardada como "conhecida por leitura", o toque a devolve como palavra nova do leitor. Diz se isso aconteceu. */
-    suspend fun reactivateIfRead(term: String, language: Language, bookId: Long?, chapterIndex: Int?): Boolean {
-        val row = db.vocabulary().find(language.tag, termKey(term)) ?: return false
-        if (row.origin != "Reading") return false
-        return db.vocabulary().reactivateRead(row.id, bookId, chapterIndex, clock()) > 0
+    /**
+     * Toque numa palavra: se ela estava guardada só como "conhecida por leitura", com [keep] (salvamento automático ligado)
+     * volta como palavra nova do leitor; sem [keep] a linha é apagada, para o toque não criar entrada nenhuma.
+     */
+    suspend fun onTapReadWord(term: String, language: Language, bookId: Long?, chapterIndex: Int?, keep: Boolean): ReadWordTap {
+        val row = db.vocabulary().find(language.tag, termKey(term)) ?: return ReadWordTap.NotRead
+        if (row.origin != "Reading") return ReadWordTap.NotRead
+        return if (keep) {
+            if (db.vocabulary().reactivateRead(row.id, bookId, chapterIndex, clock()) > 0) ReadWordTap.Revived else ReadWordTap.NotRead
+        } else {
+            db.vocabulary().deleteIfRead(row.id)
+            ReadWordTap.Forgotten
+        }
     }
 
     fun readKnownCount(): Flow<Int> = db.vocabulary().observeReadCount()

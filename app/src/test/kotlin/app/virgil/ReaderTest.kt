@@ -615,6 +615,8 @@ class ReaderTest {
         })[app.virgil.feature.reader.ReaderViewModel::class.java]
         fun settle() = org.robolectric.shadows.ShadowLooper.idleMainLooper(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
         fun row(term: String) = runBlocking { db.vocabulary().find("en-GB", term) }
+        // salto de verdade (sumário, marcador, busca): espera o capítulo terminar de recarregar antes de seguir
+        fun jump(offset: Int) { vm.scrollConsumed(); vm.goToChapter(0, offset); awaitMain { vm.state.value.scrollTarget != null }; settle() }
         try {
             awaitMain { vm.state.value.doc != null && vm.prefs.value != null }
             val doc = vm.state.value.doc!!
@@ -636,12 +638,12 @@ class ReaderTest {
             assertThat(row("universally")).isNull()                       // tocada: nunca marcada por leitura
             assertThat(row("invitation")).isNull()                        // ainda não chegou lá (a palavra está à frente da posição)
 
-            // salto grande (sumário/busca) e folhear sem tempo de leitura não marcam nada
-            val before = runBlocking { db.vocabulary().observeReadCount().first() }
-            vm.goToChapter(0, doc.blocks.last().start); settle()
+            // salto (sumário/busca) para o último parágrafo e folhear: o que ficou no meio ("married") nunca foi lido
+            jump(doc.blocks.last().start)
             clockMs.addAndGet(1_000)
             vm.onVisibleAt(doc.blocks.last().start + 10); settle()
-            assertThat(runBlocking { db.vocabulary().observeReadCount().first() }).isEqualTo(before)
+            Thread.sleep(300)
+            assertThat(row("married")).isNull()
 
             // com a opção desligada, passar a página não grava nada
             runBlocking { prefsStore.setKnownByReading(false) }
@@ -652,6 +654,33 @@ class ReaderTest {
             vm.onVisibleAt(doc.blocks.last().start); settle()
             Thread.sleep(300)
             assertThat(row("invitation")).isNull()
+            assertThat(row("married")).isNull()
+
+            // ligada de novo: a última página do capítulo conta quando o leitor vira para o próximo capítulo
+            runBlocking { prefsStore.setKnownByReading(true) }
+            awaitMain { vm.prefs.value?.knownByReading == true }
+            jump(doc.blocks.last().start)
+            vm.onVisibleAt(doc.blocks.last().start + 1); settle()       // posição diferente da anterior, para o rastreador armar a base na última página
+            clockMs.addAndGet(60_000)
+            vm.nextChapter()
+            awaitMain { row("tiresome") != null }
+            assertThat(row("tiresome")!!.origin).isEqualTo("Reading")
+
+            // áudio ou leitura em voz alta rolando o texto é escuta: nada é marcado enquanto dura ...
+            vm.setListening(true)
+            jump(inv.start + 1)
+            vm.onVisibleAt(inv.start + 2); settle()
+            clockMs.addAndGet(60_000)
+            vm.onVisibleAt(doc.blocks.last().start - 3); settle()
+            Thread.sleep(300)
+            assertThat(row("married")).isNull()
+            // ... e o mesmo percurso, sem áudio, marca (prova de que a trava é a escuta e não outra coisa)
+            vm.setListening(false)
+            jump(inv.start + 1)
+            vm.onVisibleAt(inv.start + 2); settle()
+            clockMs.addAndGet(60_000)
+            vm.onVisibleAt(doc.blocks.last().start - 3); settle()
+            awaitMain { row("married") != null }
         } finally {
             owner.clear()
             runBlocking { prefsStore.setAutoSave(true); prefsStore.setKnownByReading(true) }

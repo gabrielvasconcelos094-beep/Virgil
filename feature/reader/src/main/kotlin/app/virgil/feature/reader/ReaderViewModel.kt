@@ -205,11 +205,20 @@ class ReaderViewModel(
         }
     }
 
+    private var listening = false
+
+    /** Áudio ou leitura em voz alta rolando o texto: é escuta, não leitura, então nada é marcado enquanto dura. */
+    fun setListening(on: Boolean) {
+        if (listening == on) return
+        listening = on
+        reading.reset()
+    }
+
     private suspend fun trackReading(chapter: Int, offset: Int) {
         val s = _state.value
         val doc = s.doc
         val book = opened
-        if (sessionStart == 0L || doc == null || book == null || chapter != s.chapterIndex || prefs.value?.knownByReading != true) { reading.reset(); return }
+        if (sessionStart == 0L || listening || doc == null || book == null || chapter != s.chapterIndex || prefs.value?.knownByReading != true) { reading.reset(); return }
         runCatching { reading.settle(doc, chapter, offset, book.language ?: Language.EN_GB, segmenter, book.book.id) }
     }
 
@@ -227,7 +236,14 @@ class ReaderViewModel(
     /** Capítulo anterior, já no fim dele (passar a última página para trás). */
     fun previousChapterAtEnd() = goToChapter(_state.value.chapterIndex - 1, Int.MAX_VALUE)
 
-    fun nextChapter() = goToChapter(_state.value.chapterIndex + 1)
+    /** Próximo capítulo pela página/rodapé (não por sumário ou marcador): o que sobrou do capítulo atual conta como lido. */
+    fun nextChapter() { finishChapter(); goToChapter(_state.value.chapterIndex + 1) }
+
+    private fun finishChapter() {
+        val s = _state.value
+        val doc = s.doc ?: return
+        viewModelScope.launch { trackReading(s.chapterIndex, doc.charCount) }
+    }
     fun previousChapter() = goToChapter(_state.value.chapterIndex - 1)
 
     private fun loadChapter(index: Int, offset: Int) {
@@ -295,6 +311,7 @@ class ReaderViewModel(
     }
 
     fun reachedEnd() {
+        finishChapter()
         val s = _state.value
         if (s.isLastChapter) viewModelScope.launch { store.markFinished(bookId) }
     }
@@ -409,7 +426,7 @@ class ReaderViewModel(
                 sel, text, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
                 create = { createEntry(sel, text, context) },
                 onSaved = { saved -> _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: s.lookup) } },
-                revive = { vocabulary.reactivateIfRead(text, opened?.language ?: Language.EN_GB, opened?.book?.id, _state.value.chapterIndex) },
+                readWord = { vocabulary.onTapReadWord(text, opened?.language ?: Language.EN_GB, opened?.book?.id, _state.value.chapterIndex, keep = prefs.value?.autoSaveLookups != false) },
             )
         }
         // 1) áudio imediatamente (independe do modelo de tradução); 2) IPA; 3) tradução quando pronta.

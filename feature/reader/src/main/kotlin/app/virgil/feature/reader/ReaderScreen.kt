@@ -234,6 +234,8 @@ private fun ReaderScreen(
     // Acompanhar o trecho falado (leitura ao vivo ou áudio gerado): rola até o parágrafo quando ele sai do campo de visão.
     val spokenBlock = if (readingAloud) speakingId?.removePrefix(READ_ALOUD)?.substringBefore(':')?.toIntOrNull()
         else audioPlayback?.takeIf { it.playing && audioIsThisChapter }?.block
+    val listeningNow = readingAloud || audioPlayback?.playing == true
+    LaunchedEffect(listeningNow) { vm.setListening(listeningNow) }
     LaunchedEffect(spokenBlock, followAudio, paged) {
         val b = spokenBlock ?: return@LaunchedEffect
         if (paged || !followAudio || state.lookup != null) return@LaunchedEffect
