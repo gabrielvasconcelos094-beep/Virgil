@@ -600,6 +600,64 @@ class ReaderTest {
     }
 
     /** Avança o looper principal do Robolectric até a condição valer (view models fora de composição). */
+    @Test fun passarAPaginaSemTocarMarcaAsPalavrasComoConhecidasMasNaoAsTocadasNemQuandoDesligado() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = BookStore(db, files)
+        val clockMs = java.util.concurrent.atomic.AtomicLong(1_000_000L)
+        val prefsStore = PreferencesStore(ctx)
+        // Sem salvamento automático, a palavra tocada não deixa linha no vocabulário: é o caso em que só a lista da sessão a protege.
+        runBlocking { prefsStore.setAutoSave(false); prefsStore.setKnownByReading(true) }
+        val owner = androidx.lifecycle.ViewModelStore()
+        val vm = androidx.lifecycle.ViewModelProvider(owner, object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T =
+                app.virgil.feature.reader.ReaderViewModel(bookId, store, VocabularyRepository(db), PreferencesRepository(prefsStore), EchoTranslator(), null, null, null, { clockMs.get() }) as T
+        })[app.virgil.feature.reader.ReaderViewModel::class.java]
+        fun settle() = org.robolectric.shadows.ShadowLooper.idleMainLooper(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        fun row(term: String) = runBlocking { db.vocabulary().find("en-GB", term) }
+        try {
+            awaitMain { vm.state.value.doc != null && vm.prefs.value != null }
+            val doc = vm.state.value.doc!!
+            vm.onStartReading()
+            vm.onVisibleAt(0); settle()                                   // primeira posição: só arma a base
+
+            // o leitor toca em "universally" (sem linha no vocabulário) e fecha o cartão
+            val b0 = doc.blocks.indexOfFirst { it.text.startsWith("It is a truth") }
+            vm.tapText(b0, doc.blocks[b0].text.indexOf("universally") + 2)
+            vm.clearSelection()
+
+            // chega ao parágrafo "This was invitation enough." sem tocar em mais nada
+            val inv = doc.blocks.first { it.text.startsWith("This was invitation") }
+            clockMs.addAndGet(60_000)
+            vm.onVisibleAt(inv.start); settle()
+            awaitMain { row("fortune") != null }
+            assertThat(row("fortune")!!.origin).isEqualTo("Reading")
+            assertThat(row("fortune")!!.state).isEqualTo("Known")
+            assertThat(row("universally")).isNull()                       // tocada: nunca marcada por leitura
+            assertThat(row("invitation")).isNull()                        // ainda não chegou lá (a palavra está à frente da posição)
+
+            // salto grande (sumário/busca) e folhear sem tempo de leitura não marcam nada
+            val before = runBlocking { db.vocabulary().observeReadCount().first() }
+            vm.goToChapter(0, doc.blocks.last().start); settle()
+            clockMs.addAndGet(1_000)
+            vm.onVisibleAt(doc.blocks.last().start + 10); settle()
+            assertThat(runBlocking { db.vocabulary().observeReadCount().first() }).isEqualTo(before)
+
+            // com a opção desligada, passar a página não grava nada
+            runBlocking { prefsStore.setKnownByReading(false) }
+            awaitMain { vm.prefs.value?.knownByReading == false }
+            vm.relocate()
+            vm.onVisibleAt(0); settle()
+            clockMs.addAndGet(60_000)
+            vm.onVisibleAt(doc.blocks.last().start); settle()
+            Thread.sleep(300)
+            assertThat(row("invitation")).isNull()
+        } finally {
+            owner.clear()
+            runBlocking { prefsStore.setAutoSave(true); prefsStore.setKnownByReading(true) }
+        }
+    }
+
     private fun awaitMain(condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 10_000
         while (!condition()) {
