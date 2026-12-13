@@ -77,13 +77,21 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
 @Composable
-fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null, onOpenAudioLibrary: () -> Unit = {}, audioSummary: String? = null) {
+fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, vocabulary: app.virgil.core.data.VocabularyRepository? = null, savedData: app.virgil.core.data.SavedDataRepository? = null, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null, onOpenAudioLibrary: () -> Unit = {}, audioSummary: String? = null) {
     val prefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = null)
     val profiles by remember(profileRepo) { profileRepo.profiles() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
+    val readKnown by remember(vocabulary) { vocabulary?.readKnownCount() ?: kotlinx.coroutines.flow.flowOf(0) }.collectAsStateWithLifecycle(initialValue = 0)
+    val storage by remember(savedData) { savedData?.translations() ?: kotlinx.coroutines.flow.flowOf(app.virgil.core.data.TranslationStorage(0, 0, 0L)) }
+        .collectAsStateWithLifecycle(initialValue = app.virgil.core.data.TranslationStorage(0, 0, 0L))
     val p = prefs ?: return
     SettingsScreen(
         prefs = p,
+        readKnownCount = readKnown,
+        onKnownByReading = { scope.launch { prefsRepo.update { setKnownByReading(it) } } },
+        onForgetReadKnown = { scope.launch { vocabulary?.forgetReadKnown() } },
+        storage = storage,
+        onClearTranslations = { all -> scope.launch { savedData?.clearTranslations(all) } },
         profiles = profiles,
         onBack = onBack,
         onTheme = { scope.launch { prefsRepo.update { setTheme(it) } } },
@@ -130,6 +138,11 @@ fun SettingsScreen(
     onWidgetRefresh: (WidgetRefresh) -> Unit = {},
     onWidgetTheme: (WidgetTheme) -> Unit = {},
     onWidgetExample: (Boolean) -> Unit = {},
+    readKnownCount: Int = 0,
+    onKnownByReading: (Boolean) -> Unit = {},
+    onForgetReadKnown: () -> Unit = {},
+    storage: app.virgil.core.data.TranslationStorage = app.virgil.core.data.TranslationStorage(0, 0, 0L),
+    onClearTranslations: (Boolean) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Spacing.xxl)) {
         Row(Modifier.padding(start = Spacing.xs, top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
@@ -188,6 +201,31 @@ fun SettingsScreen(
         Divider()
         SectionLabel("Vocabulário")
         SwitchRow("Marcar palavras tocadas como \"não sei\"", "Cada palavra tocada entra no vocabulário e fica realçada no texto até você tocar nela e escolher \"Já sei\"", prefs.autoSaveLookups) { onAutoSave(it) }
+        SwitchRow(
+            "Palavras que passo sem tocar ficam como conhecidas",
+            "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Tocar numa delas depois a devolve como palavra nova.",
+            prefs.knownByReading,
+        ) { onKnownByReading(it) }
+        if (readKnownCount > 0) {
+            Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text("$readKnownCount palavras marcadas como conhecidas por leitura.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                app.virgil.core.designsystem.component.TonalButton("Esquecer essas palavras", onClick = onForgetReadKnown, compact = true)
+            }
+        }
+
+        Divider()
+        SectionLabel("Traduções guardadas no aparelho")
+        Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(
+                "Cada tradução fica salva em arquivo no aparelho (não na memória) e é reaproveitada quando você toca na mesma palavra com a mesma frase. " +
+                    "${storage.total} guardadas, cerca de ${formatBytes(storage.approxBytes)}; ${storage.pinned} de capítulos traduzidos de propósito, que o app não apaga sozinho.",
+                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                app.virgil.core.designsystem.component.TonalButton("Apagar as automáticas", onClick = { onClearTranslations(false) }, enabled = storage.total > storage.pinned, compact = true)
+                app.virgil.core.designsystem.component.TonalButton("Apagar todas", onClick = { onClearTranslations(true) }, enabled = storage.total > 0, compact = true)
+            }
+        }
 
         Divider()
         SectionLabel("Widget da tela inicial")
@@ -261,3 +299,9 @@ private fun ReadingPreview(r: ReadingPreferences) {
 @Composable
 private fun Divider() = VirgilDivider(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.lg))
 
+
+private fun formatBytes(b: Long): String = when {
+    b >= 1_000_000 -> "%.1f MB".format(java.util.Locale.US, b / 1_000_000.0)
+    b >= 1_000 -> "${b / 1_000} KB"
+    else -> "$b B"
+}

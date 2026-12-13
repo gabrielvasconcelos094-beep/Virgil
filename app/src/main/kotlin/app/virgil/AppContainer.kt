@@ -38,6 +38,7 @@ class AppContainer(context: Context) {
     val profiles by lazy { ProfileRepository(database) }
     val progress by lazy { ProgressRepository(database) }
     val reviews by lazy { ReviewRepository(database) }
+    val savedData by lazy { app.virgil.core.data.SavedDataRepository(database) }
     val bookFiles by lazy { BookFiles(booksRoot) }
     val bookStore by lazy { BookStore(database, bookFiles) }
     val imports by lazy { ImportController(appContext) }

@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -121,6 +123,8 @@ class ReaderViewModel(
     private var savedLookup: Pair<TextSelection, Long>? = null
     /** Palavras: marcadas no toque (ver [WordMarker]); expressões seguem por [savedLookup]. */
     private val marker = WordMarker(viewModelScope, vocabulary)
+    /** Palavras das páginas passadas sem tocar em nada viram conhecidas (ver [ReadingProgressMarker]). */
+    private val reading = ReadingProgressMarker(vocabulary, clock)
     private val languageFlow = MutableStateFlow<Language?>(null)
 
     /** Palavras marcadas do idioma do livro (chave normalizada → tipo), para realçar no texto. */
@@ -190,10 +194,23 @@ class ReaderViewModel(
                 goToChapter(p.chapterIndex, p.offset)
             }
         }
+        // Posição assentada (rolagem parada, página mostrada) ou, durante rolagem contínua, um ponto a cada 4 s.
+        viewModelScope.launch {
+            val settled = merge(visible.filterNotNull().debounce(READ_SETTLE_MS), visible.filterNotNull().sample(READ_CHECKPOINT_MS))
+            settled.collect { (c, o) -> trackReading(c, o) }
+        }
         // Salva a posição pouco depois de a rolagem parar (e não a cada quadro).
         viewModelScope.launch {
             visible.filterNotNull().debounce(1_200).collect { (c, o) -> opened?.let { store.savePosition(it, c, o) } }
         }
+    }
+
+    private suspend fun trackReading(chapter: Int, offset: Int) {
+        val s = _state.value
+        val doc = s.doc
+        val book = opened
+        if (sessionStart == 0L || doc == null || book == null || chapter != s.chapterIndex || prefs.value?.knownByReading != true) { reading.reset(); return }
+        runCatching { reading.settle(doc, chapter, offset, book.language ?: Language.EN_GB, segmenter, book.book.id) }
     }
 
     private suspend fun awaitOpened() { while (opened == null && _state.value.error == null) kotlinx.coroutines.delay(20) }
@@ -237,6 +254,7 @@ class ReaderViewModel(
                     nextChapterTitle = book.chapters.getOrNull(index + 1)?.let { n -> n.title ?: "Capítulo ${n.chapterIndex + 1}" },
                 )
             }
+            reading.reset()
             visible.value = index to offset
             // Pré-carrega o próximo capítulo no cache, para virar o capítulo sem espera.
             book.chapters.getOrNull(index + 1)?.let { runCatching { store.chapter(book.book, it) } }
@@ -247,6 +265,7 @@ class ReaderViewModel(
 
     /** Troca de renderizador (rolagem ↔ página): pede ao novo que mostre a posição atual. */
     fun relocate() {
+        reading.reset()
         val (c, o) = visible.value ?: return
         val s = _state.value
         val doc = s.doc ?: return
@@ -294,6 +313,7 @@ class ReaderViewModel(
     fun setWordSource(v: app.virgil.core.model.WordTranslationSource) = viewModelScope.launch { prefsRepo.update { setWordSource(v) } }
     fun setTranslationStyle(v: app.virgil.core.model.TranslationStyle) = viewModelScope.launch { prefsRepo.update { setTranslationStyle(v) } }
     fun setTranslateAhead(v: Boolean) = viewModelScope.launch { prefsRepo.update { setTranslateAhead(v) } }
+    fun setKnownByReading(v: Boolean) = viewModelScope.launch { prefsRepo.update { setKnownByReading(v) } }
     fun setAutoSave(v: Boolean) = viewModelScope.launch { prefsRepo.update { setAutoSave(v) } }
 
     // ------------------------------------------------------------------ seleção
@@ -360,6 +380,7 @@ class ReaderViewModel(
         val block = _state.value.doc?.blocks?.getOrNull(sel.blockIndex) ?: return
         if (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) lastWordSelection = sel
         val text = block.text.substring(sel.start, sel.end)
+        reading.touch(text, segmenter)
         val context = if (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) {
             segmenter.sentenceAround(block.text, sel.start, sel.end).let { block.text.substring(it.first, it.last + 1) }
         } else null
@@ -388,6 +409,7 @@ class ReaderViewModel(
                 sel, text, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
                 create = { createEntry(sel, text, context) },
                 onSaved = { saved -> _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: s.lookup) } },
+                revive = { vocabulary.reactivateIfRead(text, opened?.language ?: Language.EN_GB, opened?.book?.id, _state.value.chapterIndex) },
             )
         }
         // 1) áudio imediatamente (independe do modelo de tradução); 2) IPA; 3) tradução quando pronta.
@@ -608,10 +630,12 @@ class ReaderViewModel(
     fun onStartReading() {
         val now = clock()
         sessionStart = now; lastPing = now; activeMs = 0; sessionLookups = 0
+        reading.reset()
         sessionStartChars = currentGlobalChars(); sessionMaxChars = sessionStartChars
     }
 
     fun onStopReading() {
+        reading.reset()
         ping()
         val start = sessionStart
         val active = activeMs
@@ -649,3 +673,7 @@ class ReaderViewModel(
 
 /** Prefixo do id dos trechos da leitura do capítulo em voz alta (ver [ReaderViewModel.readAloud]). */
 const val READ_ALOUD = "ra:"
+
+/** Tempo parado numa posição para ela contar como "lida" e intervalo entre pontos durante rolagem contínua. */
+internal const val READ_SETTLE_MS = 800L
+internal const val READ_CHECKPOINT_MS = 4_000L

@@ -177,6 +177,10 @@ interface TranslationCacheDao {
     @Query("DELETE FROM translation_cache")
     suspend fun clear()
 
+    /** Apaga o que o app pode retraduzir sozinho; mantém os capítulos que o leitor pediu para traduzir (fixados). */
+    @Query("DELETE FROM translation_cache WHERE pinned = 0")
+    suspend fun clearUnpinned()
+
     @Query("SELECT COUNT(*) FROM translation_cache")
     fun observeSize(): Flow<Int>
 

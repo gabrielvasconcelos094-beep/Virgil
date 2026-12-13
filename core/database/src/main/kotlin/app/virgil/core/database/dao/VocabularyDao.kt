@@ -83,6 +83,10 @@ interface VocabularyDao {
         val existing = find(entry.language, entry.termKey)
         return if (existing == null) {
             insert(entry)
+        } else if (existing.origin == "Reading") {
+            // Palavra dada como conhecida por leitura: agora o leitor a consultou, então volta como entrada nova dele.
+            update(entry.copy(id = existing.id))
+            existing.id
         } else {
             update(
                 existing.copy(
@@ -150,7 +154,7 @@ interface VocabularyDao {
     @Query("SELECT term_key, mark_kind FROM vocabulary WHERE language = :language AND kind = 'Word' AND state NOT IN ('Known', 'Ignored')")
     fun observeMarks(language: String): Flow<List<MarkRow>>
 
-    @Query("UPDATE vocabulary SET mark_kind = :kind, state = CASE WHEN state IN ('Known', 'Ignored') THEN 'New' ELSE state END, updated_at = :at WHERE id = :id")
+    @Query("UPDATE vocabulary SET mark_kind = :kind, state = CASE WHEN state IN ('Known', 'Ignored') THEN 'New' ELSE state END, origin = 'Tap', updated_at = :at WHERE id = :id")
     suspend fun setMark(id: Long, kind: String, at: Long)
 
     @Insert

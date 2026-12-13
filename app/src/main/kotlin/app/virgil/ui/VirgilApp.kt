@@ -178,6 +178,8 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     SettingsRoute(
                         prefsRepo = container.preferences,
                         profileRepo = container.profiles,
+                        vocabulary = container.vocabulary,
+                        savedData = container.savedData,
                         onBack = { nav.popBackStack() },
                         onOpenLicenses = { nav.navigate(LicensesDest) },
                         onOpenTranslation = { nav.navigate(TranslationDest) },

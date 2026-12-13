@@ -55,6 +55,37 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
         return out
     }
 
+    /**
+     * Palavras que o leitor passou sem consultar: entram como conhecidas, uma única gravação em lote, e só se ainda não
+     * existem no vocabulário. Nunca muda uma palavra já existente (nova, em aprendizado, marcada ou conhecida) nem cria cartão de revisão.
+     * Devolve quantas entraram de fato.
+     */
+    suspend fun markReadAsKnown(language: Language, terms: Collection<String>, bookId: Long?, chapterIndex: Int?): Int {
+        if (terms.isEmpty()) return 0
+        val now = clock()
+        val entries = terms.distinctBy { termKey(it) }.filter { termKey(it).isNotEmpty() }.map { term ->
+            VocabularyEntity(
+                term = term.trim(), termKey = termKey(term), lemma = null, language = language.tag, kind = SelectionKind.Word.name,
+                translation = "", contextSentence = null, contextTranslation = null,
+                bookId = bookId, chapterIndex = chapterIndex, charOffset = null, createdAt = now, updatedAt = now,
+                lookupCount = 0, state = LearningState.Known.name, note = null, origin = "Reading",
+            )
+        }
+        return db.vocabulary().insertAllIgnoring(entries).count { it != -1L }
+    }
+
+    /** Se a palavra está guardada como "conhecida por leitura", o toque a devolve como palavra nova do leitor. Diz se isso aconteceu. */
+    suspend fun reactivateIfRead(term: String, language: Language, bookId: Long?, chapterIndex: Int?): Boolean {
+        val row = db.vocabulary().find(language.tag, termKey(term)) ?: return false
+        if (row.origin != "Reading") return false
+        return db.vocabulary().reactivateRead(row.id, bookId, chapterIndex, clock()) > 0
+    }
+
+    fun readKnownCount(): Flow<Int> = db.vocabulary().observeReadCount()
+
+    /** Esquece todas as palavras dadas como conhecidas por leitura (as consultadas pelo leitor não são tocadas). */
+    suspend fun forgetReadKnown(): Int = db.vocabulary().clearRead()
+
     suspend fun addManual(term: String, translation: String, language: Language, note: String?): Long {
         val now = clock()
         val kind = if (term.trim().contains(' ')) SelectionKind.Expression else SelectionKind.Word

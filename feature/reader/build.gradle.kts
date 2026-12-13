@@ -15,4 +15,7 @@ dependencies {
     implementation(project(":engine:audio"))
     implementation(libs.androidx.work.runtime)
     implementation(project(":engine:dictionary"))
+
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

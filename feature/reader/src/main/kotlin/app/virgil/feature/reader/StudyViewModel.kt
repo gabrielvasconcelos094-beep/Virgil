@@ -112,6 +112,7 @@ class StudyViewModel(
     private var ipaJob: Job? = null
     private var dictJob: Job? = null
     private val marker = WordMarker(viewModelScope, vocabulary)
+    private val reading = ReadingProgressMarker(vocabulary)
     private val languageFlow = MutableStateFlow<Language?>(null)
 
     /** Palavras marcadas do idioma do livro (chave normalizada → tipo), para realçar no texto. */
@@ -174,6 +175,7 @@ class StudyViewModel(
                 return@launch
             }
             doc = d
+            reading.reset()
             val units = units(d)
             val i = when {
                 atEnd -> units.lastIndex.coerceAtLeast(0)
@@ -205,12 +207,27 @@ class StudyViewModel(
         val s = _state.value
         val unit = s.units.getOrNull(i) ?: return
         stopAll()
+        trackReading(s, unit)
         // A tradução da unidade anterior não pode ficar na tela: usa a do cache ou espera (a tradução pode estar desligada).
         val cached = done["${s.chapterIndex}:${unit.blockIndex}:${unit.start}"]?.let { TranslationUi.Ready(it, fromCache = true) }
         _state.update { it.copy(index = i, lookup = null, translation = cached ?: TranslationUi.Working, progress = progressOf(it.chapterIndex, i, it.units.size, it.chapterCount)) }
         doc?.let { d -> position.value = s.chapterIndex to d.blocks[unit.blockIndex].start + unit.start }
         translateCurrent()
         if (prefs.value?.speech?.autoPlay == true && studyAutoRead) speakUnit()
+    }
+
+    /**
+     * Avançar de unidade conta como "passou sem tocar" para as palavras da unidade que ficou para trás, desde que o leitor
+     * tenha ficado nela um tempo plausível de leitura e a tradução automática estivesse desligada (com a tradução na tela
+     * não dá para saber o que ele entendeu sozinho). Voltar ou recomeçar um capítulo só reposiciona.
+     */
+    private fun trackReading(s: StudyUiState, shown: StudyUnit) {
+        val d = doc; val book = opened
+        if (d == null || book == null || prefs.value?.knownByReading != true) { reading.reset(); return }
+        val offset = d.blocks[shown.blockIndex].start + shown.start
+        viewModelScope.launch {
+            runCatching { reading.settle(d, s.chapterIndex, offset, book.language ?: Language.EN_GB, segmenter, book.book.id, count = !s.translationVisible) }
+        }
     }
 
     private fun progressOf(chapter: Int, index: Int, units: Int, chapters: Int): Float =
@@ -344,6 +361,7 @@ class StudyViewModel(
         val sel = TextSelection(s.index, w.first, w.last + 1, SelectionKind.Word)
         if (s.lookup?.selection == sel) { closeLookup(); return }
         val term = u.text.substring(w.first, w.last + 1)
+        reading.touch(term, segmenter)
         val context = u.text
         val speechId = "word:${s.index}:${w.first}"
         val showIpa = ipa != null && prefs.value?.speech?.showIpa != false
@@ -353,6 +371,7 @@ class StudyViewModel(
             sel, term, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
             create = { createEntry(sel, term, context, null) },
             onSaved = { saved -> _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: st.lookup) } },
+            revive = { vocabulary.reactivateIfRead(term, opened?.language ?: Language.EN_GB, opened?.book?.id, s.chapterIndex) },
         )
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }

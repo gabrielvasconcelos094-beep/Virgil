@@ -79,6 +79,8 @@ data class AppPreferences(
     val wordSource: WordTranslationSource = WordTranslationSource.Ai,
     /** Mantém traduzidos os próximos parágrafos enquanto você lê, para tocar numa palavra só mostrar. */
     val translateAhead: Boolean = true,
+    /** Palavras das páginas que o leitor passou sem tocar em nada ficam como conhecidas (somem dos realces e das revisões). */
+    val knownByReading: Boolean = true,
 )
 
 /**

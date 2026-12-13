@@ -462,6 +462,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
+                    SwitchRow("Palavras que passo sem tocar ficam como conhecidas", "Ao virar a página sem tocar em nada; folhear rápido e pular não contam", prefs.knownByReading) { vm.setKnownByReading(it) }
                 }
             }
         }

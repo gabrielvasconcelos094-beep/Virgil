@@ -38,6 +38,8 @@ internal class WordMarker(
         autoSave: Boolean,
         create: suspend () -> Long,
         onSaved: (Boolean) -> Unit,
+        /** Devolve true se a palavra estava guardada só como "conhecida por leitura" e voltou a ser uma palavra nova do leitor. */
+        revive: suspend () -> Boolean = { false },
     ) {
         reset()
         selection = sel
@@ -47,7 +49,7 @@ internal class WordMarker(
             val isNew: Boolean
             val saved: Boolean
             when {
-                existing != null -> { found = existing.first; isNew = false; saved = true }
+                existing != null -> { found = existing.first; isNew = revive(); saved = true }
                 autoSave -> { found = create(); isNew = true; saved = true }
                 else -> { found = null; isNew = false; saved = false }
             }
