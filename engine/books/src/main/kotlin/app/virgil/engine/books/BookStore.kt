@@ -76,6 +76,8 @@ class BookStore(private val db: VirgilDatabase, private val files: BookFiles, pr
     suspend fun delete(bookId: Long) = withContext(Dispatchers.IO) {
         val book = db.books().get(bookId) ?: return@withContext
         db.books().delete(bookId)
+        // traduções fixadas do livro: sem o livro não servem mais (o cache geral continua sob o limite normal)
+        db.translationCache().deleteForBook(bookId)
         files.delete(book.storageDir)
         // Os áudios gerados (files/audio/<livro>) ficam ao lado de files/books; as linhas do banco já caíram em cascata.
         files.root.parentFile?.let { File(it, "audio/$bookId").deleteRecursively() }

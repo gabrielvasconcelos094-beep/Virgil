@@ -1,5 +1,6 @@
 package app.virgil.feature.reader
 
+import app.virgil.core.data.termKey
 import app.virgil.core.model.Language
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.text.TextSegmenter
@@ -27,6 +28,10 @@ data class PretranslationState(
     val running: Boolean = false,
     val finished: Boolean = false,
     val error: String? = null,
+    /** Palavras que o leitor já conhece e que, por isso, não foram traduzidas. */
+    val skippedKnown: Int = 0,
+    /** Motivo da pausa para poupar o aparelho (bateria baixa, economia de energia, aquecimento); null = andando. */
+    val paused: String? = null,
 ) {
     val fraction: Float get() = if (total == 0) 0f else done.toFloat() / total
 }
@@ -38,7 +43,13 @@ data class PretranslationState(
  * então um toque do leitor espera o item em andamento terminar (cerca de um segundo).
  * Vale enquanto o app está aberto: não há serviço em segundo plano. O que já foi traduzido não se perde ao parar.
  */
-class ChapterPretranslator(private val translator: Translator, private val scope: CoroutineScope) {
+class ChapterPretranslator(
+    private val translator: Translator,
+    private val scope: CoroutineScope,
+    private val known: KnownWordsFilter? = null,
+    private val power: PowerPolicy? = null,
+    private val pausePollMillis: Long = 15_000,
+) {
     private val _state = MutableStateFlow(PretranslationState())
     val state: StateFlow<PretranslationState> = _state.asStateFlow()
     private var job: Job? = null
@@ -46,28 +57,39 @@ class ChapterPretranslator(private val translator: Translator, private val scope
     /** Itens do capítulo na ordem de leitura, a partir de [fromBlock]: cada frase e depois suas palavras. */
     internal data class Item(val request: TranslationRequest, val blockIndex: Int = 0)
 
-    internal fun plan(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int): List<Item> {
+    internal fun plan(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int, pin: Boolean = false): List<Item> {
         val seg = TextSegmenter(language)
         val out = ArrayList<Item>()
         doc.blocks.forEachIndexed { bi, b ->
             if (bi < fromBlock || b.type == BlockType.Image || b.type == BlockType.Separator || b.text.isBlank()) return@forEachIndexed
             if (b.type == BlockType.Heading) {
                 val t = b.text.trim()
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex, background = true), bi)
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex, background = true, pin = pin), bi)
                 return@forEachIndexed
             }
             for (r in seg.sentences(b.text)) {
                 val sentence = b.text.substring(r.first, r.last + 1)
-                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex, background = true), bi)
+                out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex, background = true, pin = pin), bi)
                 for (w in seg.words(sentence)) {
                     val word = sentence.substring(w.first, w.last + 1)
                     if (word.count { it.isLetter() } < 3) continue
-                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex, background = true), bi)
+                    out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex, background = true, pin = pin), bi)
                 }
             }
         }
         // a mesma palavra na mesma frase só é pedida uma vez
         return out.distinctBy { it.request.kind to (it.request.text to it.request.context) }
+    }
+
+    /** Tira do plano as palavras que o leitor já sabe (consulta em lote ao banco). Devolve o plano e quantas palavras saíram. */
+    internal suspend fun withoutKnown(items: List<Item>, language: Language): Pair<List<Item>, Int> {
+        val filter = known ?: return items to 0
+        val words = items.filter { it.request.kind == SelectionKind.Word }
+        if (words.isEmpty()) return items to 0
+        val sabidas = filter.known(language, words.map { termKey(it.request.text) }.toSet())
+        if (sabidas.isEmpty()) return items to 0
+        val kept = items.filterNot { it.request.kind == SelectionKind.Word && termKey(it.request.text) in sabidas }
+        return kept to (items.size - kept.size)
     }
 
     fun start(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int = 0) {
@@ -77,12 +99,21 @@ class ChapterPretranslator(private val translator: Translator, private val scope
             _state.value = PretranslationState(bookId, chapterIndex, error = "Instale um modelo de tradução para traduzir o capítulo.")
             return
         }
-        val items = plan(bookId, chapterIndex, language, doc, fromBlock)
-        _state.value = PretranslationState(bookId, chapterIndex, total = items.size, running = true)
+        _state.value = PretranslationState(bookId, chapterIndex, running = true)
         job = scope.launch {
             try {
+                val (items, skipped) = withoutKnown(plan(bookId, chapterIndex, language, doc, fromBlock, pin = true), language)
+                _state.value = _state.value.copy(total = items.size, skippedKnown = skipped)
                 var done = 0
                 for (item in items) {
+                    // Bateria baixa, economia de energia ou aparelho quente: espera em vez de gastar mais (o que já foi feito fica salvo).
+                    var reason = power?.pauseReason()
+                    while (reason != null) {
+                        _state.value = _state.value.copy(paused = reason)
+                        delay(pausePollMillis)
+                        reason = power?.pauseReason()
+                    }
+                    if (_state.value.paused != null) _state.value = _state.value.copy(paused = null)
                     var last: TranslationEvent? = null
                     var tries = 0
                     // Um toque do leitor interrompe o item em andamento (o fluxo fecha sem resultado): espera e tenta de novo.
@@ -98,7 +129,7 @@ class ChapterPretranslator(private val translator: Translator, private val scope
                     done++
                     if (done % 3 == 0 || done == items.size) _state.value = _state.value.copy(done = done)
                 }
-                _state.value = _state.value.copy(done = items.size, running = false, finished = true)
+                _state.value = _state.value.copy(done = items.size, running = false, finished = true, paused = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -120,13 +151,15 @@ class ChapterPretranslator(private val translator: Translator, private val scope
         if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return
+        // A janela automática só trabalha com o aparelho em boas condições; volta sozinha quando melhora (a checagem se repete).
+        if (power?.pauseReason() != null) { windowJob?.cancel(); windowKey = null; return }
         val key = Triple(bookId, chapterIndex, block)
         if (key == windowKey) return
         windowJob?.cancel(); windowKey = key
         val last = (block + ahead).coerceAtMost(doc.blocks.lastIndex)
-        val items = plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }
         windowJob = scope.launch {
             try {
+                val items = withoutKnown(plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }, language).first
                 for (item in items) {
                     val r = translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
                     // interrompido por um toque (r nulo) ou erro: libera a chave para a próxima checagem recomeçar do cache

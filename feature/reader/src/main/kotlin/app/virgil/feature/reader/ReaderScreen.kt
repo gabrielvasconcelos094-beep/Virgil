@@ -549,9 +549,11 @@ private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: 
         if (mine && st.running) {
             androidx.compose.material3.LinearProgressIndicator(progress = { st.fraction }, modifier = Modifier.fillMaxWidth(), color = Virgil.colors.primary)
             Text("${st.done} de ${st.total} itens", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary)
+            if (st.skippedKnown > 0) Text("${st.skippedKnown} palavras que você já conhece ficaram de fora.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+            st.paused?.let { Text("Em pausa: $it. Continua sozinho quando melhorar.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary) }
             TonalButton("Parar", onClick = p::cancel, compact = true)
         } else {
-            if (mine && st.finished) Text("Capítulo traduzido: ${st.total} itens prontos.", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary)
+            if (mine && st.finished) Text("Capítulo traduzido: ${st.total} itens prontos" + (if (st.skippedKnown > 0) " (${st.skippedKnown} palavras conhecidas puladas)." else "."), style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary)
             if (mine && st.error != null) Text(st.error!!, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error)
             TonalButton(
                 if (mine && st.done > 0 && !st.finished) "Continuar a traduzir o capítulo" else "Traduzir este capítulo agora",

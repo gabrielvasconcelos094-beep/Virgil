@@ -48,6 +48,13 @@ class VocabularyRepository(private val db: VirgilDatabase, private val clock: ()
 
     fun entry(id: Long): Flow<VocabularyEntry?> = db.vocabulary().observeOne(id).map { it?.toEntry() }
 
+    /** Dentre [keys] (chaves de termo), as que o leitor já conhece ou ignora; consulta em lotes, sem carregar o vocabulário. */
+    suspend fun knownKeys(language: Language, keys: Collection<String>): Set<String> {
+        val out = HashSet<String>()
+        keys.distinct().chunked(500).forEach { out += db.vocabulary().knownAmong(language.tag, it) }
+        return out
+    }
+
     suspend fun addManual(term: String, translation: String, language: Language, note: String?): Long {
         val now = clock()
         val kind = if (term.trim().contains(' ')) SelectionKind.Expression else SelectionKind.Word
