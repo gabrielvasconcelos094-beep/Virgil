@@ -227,7 +227,7 @@ fun SettingsScreen(
         SwitchRow("Marcar como \"não sei\" ao consultar no cartão", "Vale para os modos Frase e Parágrafo e para expressões escolhidas com toque longo. Na Rolagem e na Página a marca é sempre escolhida por você.", prefs.autoSaveLookups) { onAutoSave(it) }
         SwitchRow(
             "Palavras que passo sem tocar ficam como conhecidas",
-            "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Tocar numa delas depois a devolve como palavra nova.",
+            "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Se você marcar uma delas depois, ela volta como palavra nova; só tocar para ouvir não muda nada.",
             prefs.knownByReading,
         ) { onKnownByReading(it) }
         if (readKnownCount > 0) {

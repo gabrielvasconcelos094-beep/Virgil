@@ -145,6 +145,15 @@ class ReadingProgressTest {
         assertThat(k).containsAtLeast("old", "stood", "quiet")
     }
 
+    /** A marca "ambos" é gravada como texto e volta igual (e vale como palavra marcada, não como conhecida). */
+    @Test fun marcaAmbosGravaELe() = runBlocking<Unit> {
+        val id = vocab.saveLookup("lighthouse", Language.EN_GB, SelectionKind.Word, "farol", "ctx", null, null, null, null)
+        vocab.setMark(id, app.virgil.core.model.MarkKind.Both)
+        assertThat(db.vocabulary().get(id)!!.markKind).isEqualTo("Both")
+        assertThat(vocab.marks(Language.EN_GB).first()["lighthouse"]).isEqualTo(app.virgil.core.model.MarkKind.Both)
+        assertThat(known()).doesNotContain("lighthouse")
+    }
+
     @Test fun naoRebaixaPalavrasNovasEmAprendizadoNemMarcadas() = runBlocking<Unit> {
         val id = vocab.saveLookup("lighthouse", Language.EN_GB, SelectionKind.Word, "farol", "ctx", null, null, null, null)
         vocab.setMark(id, app.virgil.core.model.MarkKind.Pronunciation)

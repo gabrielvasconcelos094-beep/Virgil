@@ -64,8 +64,14 @@ class ReaderAudio(
     val onOpenVoices: () -> Unit = {},
 )
 
-private fun voiceLabel(engine: AudioEngine, voiceId: String) =
-    if (engine == AudioEngine.Neural) "voz neural (IA)" else voiceId.ifBlank { "voz do sistema" }
+/** Áudios do sistema gerados antes do 1.0 não guardaram o nome da voz: "system", vazio ou "padrão do sistema". */
+internal fun voiceNameUnknown(voiceId: String) = voiceId.isBlank() || voiceId == "system" || voiceId == "padrão do sistema"
+
+private fun voiceLabel(engine: AudioEngine, voiceId: String) = when {
+    engine == AudioEngine.Neural -> "voz neural (IA)"
+    voiceNameUnknown(voiceId) -> "voz do sistema (nome não registrado)"
+    else -> voiceId
+}
 
 private fun size(bytes: Long) = String.format(Locale.forLanguageTag("pt-BR"), "%.1f MB", bytes / 1e6)
 private fun clock(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
@@ -174,7 +180,7 @@ internal fun AudioSheet(
                     job != null && job.running -> JobProgress(job) { ChapterAudioWorker.cancel(context, bookId, chapterIndex, engine) }
                     file != null -> {
                         val playingThis = playback.audioId == file.id
-                        val older = engine != chosen || (engine == AudioEngine.System && systemVoice != null && file.voiceId != systemVoice)
+                        val older = engine != chosen || (engine == AudioEngine.System && systemVoice != null && !voiceNameUnknown(file.voiceId) && file.voiceId != systemVoice)
                         Text("Pronto · ${clock(file.durationMs)} · ${size(file.sizeBytes)} · toca sem internet", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
                         Text(
                             "Gerado com: ${voiceLabel(engine, file.voiceId)}" + if (older) " — não é a voz escolhida agora. O arquivo não muda; gere de novo para usar a voz atual." else "",

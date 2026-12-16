@@ -239,6 +239,21 @@ class ReaderTest {
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()
     }
 
+    /** Só tocar para ouvir não mexe em dado nenhum: palavra dada como conhecida por leitura continua exatamente como estava. */
+    @Test fun tocarParaOuvirNaoEsqueceAPalavraConhecidaPorLeitura() {
+        val words = chapter1[0].split(Regex("[^A-Za-z]+")).filter { it.length > 1 }
+        val inserted = runBlocking { VocabularyRepository(db).markReadAsKnown(Language.EN_GB, words, bookId, 0) }
+        assertThat(inserted).isGreaterThan(5)
+        assertThat(runBlocking { db.vocabulary().observeReadCount().first() }).isEqualTo(inserted)
+        val speech = FakeSpeech(java.util.Collections.synchronizedList(mutableListOf()))
+        setContentSimple(speech)
+        singleTapWord()
+        compose.waitUntil(5_000) { speech.spoken.size == 1 }
+        compose.waitForIdle(); Thread.sleep(400)
+        assertThat(runBlocking { db.vocabulary().observeReadCount().first() }).isEqualTo(inserted)   // nenhuma linha esquecida
+        assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()   // e nenhuma entrada nova
+    }
+
     @Test fun leitorAbreTocaPalavraESalva() {
         val vocab = VocabularyRepository(db)
         var dark by mutableStateOf(false)

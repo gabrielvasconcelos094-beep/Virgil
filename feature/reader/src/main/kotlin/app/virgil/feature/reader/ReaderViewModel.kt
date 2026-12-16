@@ -3,6 +3,7 @@ package app.virgil.feature.reader
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.virgil.core.data.PreferencesRepository
+import app.virgil.core.data.ReadWordTap
 import app.virgil.core.data.VocabularyRepository
 import app.virgil.core.database.entity.BookmarkEntity
 import app.virgil.core.model.AppPreferences
@@ -351,13 +352,17 @@ class ReaderViewModel(
      * age na hora), então a fala não atrasa. Modo "Falar e oferecer a marcação": o primeiro toque já abre a caixa.
      * Nada é marcado sem uma escolha do leitor.
      */
+    /** Leitor de tela (exploração por toque) ligado; a tela informa. */
+    @Volatile var screenReader = false
+
     fun tapText(blockIndex: Int, offset: Int): Boolean {
         val doc = _state.value.doc ?: return false
         val block = doc.blocks.getOrNull(blockIndex) ?: return false
         if (block.type == BlockType.Image || block.type == BlockType.Separator) return false
         val word = segmenter.wordAt(block.text, offset) ?: return false
         val sel = TextSelection(blockIndex, word.first, word.last + 1, SelectionKind.Word)
-        val mode = prefs.value?.wordTapMode ?: app.virgil.core.model.WordTapMode.Pronounce
+        // Com leitor de tela ligado, o toque duplo é o gesto de ativar do próprio TalkBack: vale o modo "falar e oferecer".
+        val mode = if (screenReader) app.virgil.core.model.WordTapMode.Offer else prefs.value?.wordTapMode ?: app.virgil.core.model.WordTapMode.Pronounce
         val now = clock()
         val current = _state.value.lookup
         val same = current != null && current.selection == sel
@@ -460,10 +465,11 @@ class ReaderViewModel(
         // A palavra tocada já fica marcada ("não sei o significado"); a tradução entra depois, quando chegar.
         if (translate && sel.kind == SelectionKind.Word) {
             marker.begin(
-                sel, text, opened?.language ?: Language.EN_GB, autoMark && prefs.value?.autoSaveLookups != false,
+                sel, text, opened?.language ?: Language.EN_GB, autoMark && prefs.value?.autoSaveLookups == true,
                 create = { createEntry(sel, text, context) },
                 onSaved = { saved -> _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: s.lookup) } },
-                readWord = { vocabulary.onTapReadWord(text, opened?.language ?: Language.EN_GB, opened?.book?.id, _state.value.chapterIndex, keep = autoMark && prefs.value?.autoSaveLookups != false) },
+                // Só tocar para ouvir não mexe em dado nenhum: a palavra "conhecida por leitura" só volta a ser nova quando você a marca.
+                readWord = if (!autoMark) ({ ReadWordTap.NotRead }) else ({ vocabulary.onTapReadWord(text, opened?.language ?: Language.EN_GB, opened?.book?.id, _state.value.chapterIndex, keep = prefs.value?.autoSaveLookups == true) }),
             )
         }
         // 1) áudio imediatamente (independe do modelo de tradução); 2) IPA; 3) tradução quando pronta.

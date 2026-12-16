@@ -77,6 +77,16 @@ internal class TranslationCache(
         return found
     }
 
+    /** Como [existing], sem fixar e sem gravar a fila: o que está na fila em memória conta como encontrado. */
+    suspend fun peek(keys: List<String>): Set<String> {
+        val found = HashSet<String>()
+        val rest = ArrayList<String>()
+        mutex.withLock { keys.forEach { if (it in pending) found += it else rest += it } }
+        val dao = db.translationCache()
+        rest.chunked(500).forEach { found += dao.existing(it) }
+        return found
+    }
+
     /** Apaga os resultados de [keys]. A fila vai ao disco antes, para nada ser regravado depois. Devolve quantos saíram. */
     suspend fun forget(keys: List<String>): Int {
         flush()

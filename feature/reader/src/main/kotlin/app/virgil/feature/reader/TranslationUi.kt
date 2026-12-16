@@ -307,7 +307,7 @@ internal fun TranslateSheet(
         // ---------------------------------------------------------------- apagar
         SectionLabel("Apagar traduções", Modifier.padding(top = Spacing.md))
         Text(
-            "Só as traduções guardadas são apagadas. O livro, o ponto onde você parou, marcadores, notas e o vocabulário continuam como estão. Você pode traduzir de novo quando quiser.",
+            "Só as traduções guardadas são apagadas. O livro, o ponto onde você parou, marcadores, notas e o vocabulário continuam como estão. Você pode traduzir de novo quando quiser. As traduções são guardadas por texto: uma frase igual em outro livro também sai e será traduzida de novo quando aparecer.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen),
         )
         Row(Modifier.padding(horizontal = Spacing.xs)) {

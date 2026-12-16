@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -207,8 +208,10 @@ class ChapterPretranslator(
         manual.value = false; manualReason = PauseReason.Manual
         _state.value = PretranslationState(bookId, chapterIndex, phase = JobPhase.Preparing, fromBlock = fromBlock, toBlock = toBlock)
         windowJob?.cancel(); windowKey = null   // a janela de leitura cede: o capítulo todo já cobre o que ela faria
+        val previous = job   // cancelado há pouco: o novo pedido só começa quando o anterior largou o motor (um item por vez)
         job = scope.launch {
             try {
+                previous?.join()
                 run(bookId, chapterIndex, language, doc, fromBlock, toBlock)
             } catch (e: CancellationException) {
                 throw e
@@ -524,10 +527,12 @@ class ChapterPretranslator(
             }
             try {
                 val items = withoutKnown(plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }, language).first
-                for (item in items) {
+                for ((i, item) in items.withIndex()) {
                     val r = translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
                     // interrompido por um toque (r nulo) ou erro: libera a chave para a próxima checagem recomeçar do cache
                     if (r == null || r is TranslationEvent.Failed) { windowKey = null; return@launch }
+                    // terminou um parágrafo: a barra relê a cobertura (por evento, sem relógio)
+                    if (i == items.lastIndex || items[i + 1].blockIndex != item.blockIndex) _coverageTick.update { it + 1 }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -549,6 +554,20 @@ class ChapterPretranslator(
     val coverage: StateFlow<ChapterCoverage?> = _coverage.asStateFlow()
     private val coverageTicket = java.util.concurrent.atomic.AtomicLong(0)
 
+    /** Sobe a cada parágrafo que a janela de leitura termina: a tela relê a cobertura por evento, sem relógio. */
+    private val _coverageTick = MutableStateFlow(0)
+    val coverageTick: StateFlow<Int> = _coverageTick.asStateFlow()
+
+    /** Plano do capítulo já montado (frases, palavras e hashes são caros): só o que ainda falta é consultado de novo. */
+    private class CoveragePlan(val doc: ChapterDoc, val bookId: Long, val chapterIndex: Int, val language: Language, val status: EngineStatus, val items: List<Item>) {
+        val done = BooleanArray(items.size)
+    }
+    private var coveragePlan: CoveragePlan? = null
+    private val coverageLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Descarta o plano guardado (palavras sabidas mudaram, tradução apagada, modelo trocado). */
+    fun invalidateCoverage() { coveragePlan = null }
+
     /** Lê do cache o que o capítulo inteiro já tem traduzido (sem fixar nada, sem rodar o modelo) e publica em [coverage]. */
     suspend fun refreshCoverage(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc) {
         val ticket = coverageTicket.incrementAndGet()
@@ -557,14 +576,25 @@ class ChapterPretranslator(
     }
 
     internal suspend fun computeCoverage(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc): ChapterCoverage = withContext(Dispatchers.Default) {
-        val (items, _) = withoutKnown(plan(bookId, chapterIndex, language, doc, 0, pin = false), language)
-        val cached = translator.cached(items.map { it.request })
-        val total = HashMap<Int, Int>(); val done = HashMap<Int, Int>()
-        items.forEachIndexed { i, it ->
-            total.merge(it.blockIndex, 1, Int::plus)
-            if (cached.getOrElse(i) { false }) done.merge(it.blockIndex, 1, Int::plus)
+        coverageLock.withLock {
+            val status = translator.status.value
+            var cp = coveragePlan
+            if (cp == null || cp.doc !== doc || cp.bookId != bookId || cp.chapterIndex != chapterIndex || cp.language != language || cp.status != status) {
+                cp = CoveragePlan(doc, bookId, chapterIndex, language, status, withoutKnown(plan(bookId, chapterIndex, language, doc, 0, pin = false), language).first)
+                coveragePlan = cp
+            }
+            val pending = cp.items.indices.filter { !cp.done[it] }
+            if (pending.isNotEmpty()) {
+                val hit = translator.peek(pending.map { cp.items[it].request })
+                pending.forEachIndexed { k, i -> if (hit.getOrElse(k) { false }) cp.done[i] = true }
+            }
+            val total = HashMap<Int, Int>(); val done = HashMap<Int, Int>()
+            cp.items.forEachIndexed { i, it ->
+                total.merge(it.blockIndex, 1, Int::plus)
+                if (cp.done[i]) done.merge(it.blockIndex, 1, Int::plus)
+            }
+            ChapterCoverage(bookId, chapterIndex, total.keys.sorted().map { bi -> BlockCoverage(bi, doc.blocks[bi].text.length.coerceAtLeast(1), done[bi] ?: 0, total.getValue(bi)) })
         }
-        ChapterCoverage(bookId, chapterIndex, total.keys.sorted().map { bi -> BlockCoverage(bi, doc.blocks[bi].text.length.coerceAtLeast(1), done[bi] ?: 0, total.getValue(bi)) })
     }
 
     /** Para a tarefa e a janela deste capítulo (se forem dele) antes de apagar, para nada ser gravado de novo depois. */
@@ -585,25 +615,28 @@ class ChapterPretranslator(
      * Só o cache de traduções é tocado: o livro, o progresso, os marcadores, as anotações e o vocabulário ficam como estão.
      * Devolve quantos resultados saíram do cache.
      */
-    suspend fun forget(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int = 0, toBlock: Int = Int.MAX_VALUE): Int {
+    suspend fun forget(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int = 0, toBlock: Int = Int.MAX_VALUE): Int = withContext(NonCancellable) {
+        // Sem cancelamento: fechar a folha no meio não pode deixar a tarefa parada e o cache só pela metade.
         halt(bookId, chapterIndex)
+        invalidateCoverage()
         val n = translator.forget(plan(bookId, chapterIndex, language, doc, fromBlock, pin = false, toBlock = toBlock).map { it.request })
         db?.pretranslation()?.deleteForChapter(bookId, chapterIndex)
         if (_state.value.bookId == bookId && _state.value.chapterIndex == chapterIndex) _state.value = PretranslationState(bookId, chapterIndex)
         suppressedFollow = lastFollow
         refreshCoverage(bookId, chapterIndex, language, doc)
-        return n
+        n
     }
 
     /** Apaga todas as traduções guardadas do livro (de qualquer capítulo). Mesmas garantias de [forget]. */
-    suspend fun forgetBook(bookId: Long): Int {
+    suspend fun forgetBook(bookId: Long): Int = withContext(NonCancellable) {
         halt(bookId, null)
+        invalidateCoverage()
         val n = translator.forgetBook(bookId)
         db?.pretranslation()?.deleteForBook(bookId)
         if (_state.value.bookId == bookId) _state.value = PretranslationState(bookId, _state.value.chapterIndex)
         suppressedFollow = lastFollow
         _coverage.value = null
-        return n
+        n
     }
 
     fun stopFollowing() { windowJob?.cancel(); windowKey = null }

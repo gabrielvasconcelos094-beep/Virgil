@@ -225,7 +225,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             }
             composable<TranslationDest> {
                 SafeArea(includeBottom = true) {
-                    ModelsRoute(container.models, container.translator, container.voices, container.audioStore, onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) }, onBack = { nav.popBackStack() })
+                    ModelsRoute(container.models, container.translator, container.voices, container.audioStore, onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) }, onBack = { nav.popBackStack() }, preferences = container.preferences)
                 }
             }
             composable<AudioLibraryDest> {

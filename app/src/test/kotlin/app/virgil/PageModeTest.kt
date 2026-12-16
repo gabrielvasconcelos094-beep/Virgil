@@ -324,6 +324,63 @@ class PageModeTest {
         override fun release() {}
     }
 
+    /** Tradutor com cache próprio: a barra de tradução aparece quando algo fica pronto. */
+    private class CachingWord : app.virgil.engine.translation.Translator {
+        override val status = kotlinx.coroutines.flow.MutableStateFlow<app.virgil.engine.translation.EngineStatus>(app.virgil.engine.translation.EngineStatus.Ready(app.virgil.engine.translation.ModelCatalog.TranslateGemma4B))
+        val cache: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        private fun key(r: app.virgil.engine.translation.TranslationRequest) = "${r.kind}|${r.text}|${r.context}"
+        override fun translate(request: app.virgil.engine.translation.TranslationRequest) = kotlinx.coroutines.flow.flow {
+            cache += key(request)
+            emit(app.virgil.engine.translation.TranslationEvent.Done(if (request.kind == app.virgil.core.model.SelectionKind.Word) "respondeu" else "[pt] " + request.text, fromCache = false, millis = 1))
+        }
+        override fun release() {}
+        override suspend fun cached(requests: List<app.virgil.engine.translation.TranslationRequest>) = requests.map { key(it) in cache }
+    }
+
+    /**
+     * A barra de tradução aparece (primeira tradução pronta) e some (caixa de marcação aberta); nada disso pode refazer as linhas
+     * da página: o espaço da barra é reservado enquanto houver tradutor.
+     */
+    @Test fun barraDeTraducaoEACaixaNaoRefazemAsLinhasDaPagina() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
+        val files = BookFiles(tmp.newFolder("books"))
+        val epub = tmp.newFile("bar.epub").also { writeEpub(it) }
+        val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "bar.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
+        val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { prefs.update { setReadingMode(ReadingMode.Page); setTranslateAhead(false) } }   // sem a janela: a barra só nasce quando o teste pede
+        val translator = CachingWord()
+        val pre = app.virgil.feature.reader.ChapterPretranslator(translator, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        compose.setContent {
+            VirgilTheme(ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = store, vocabulary = VocabularyRepository(db), preferences = prefs, translator = translator, pretranslator = pre,
+                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                    )
+                }
+            }
+        }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val before = pageHeight()
+        assertThat(pre.coverage.value?.anyDone ?: false).isFalse()          // ainda sem barra
+        pre.start(bookId, 0, Language.EN_GB, doc, fromBlock = 0, toBlock = 3)
+        compose.waitUntil(15_000) { pre.coverage.value?.anyDone == true }
+        compose.waitUntil(15_000) { !pre.state.value.running }
+        compose.waitForIdle()
+        assertThat(pageHeight()).isEqualTo(before)                           // a barra apareceu: a página não mudou
+        compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height * 0.5f)) }
+        compose.waitUntil(8_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(150)
+        compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height * 0.5f)) }   // 2.º toque: abre a caixa
+        compose.waitUntil(8_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertThat(pageHeight()).isEqualTo(before)                           // a caixa abriu (a barra some): a página não mudou
+    }
+
     /** Altura de layout da página (os limites na tela ficam cortados quando a página sobe). */
     private fun pageHeight(): Int = compose.onNodeWithTag(PageContentTag).fetchSemanticsNode().size.height
 

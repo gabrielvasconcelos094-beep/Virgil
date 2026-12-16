@@ -79,6 +79,11 @@ interface Translator {
      */
     suspend fun cached(requests: List<TranslationRequest>): List<Boolean> = requests.map { false }
     /**
+     * Como [cached], mas só espia: não fixa nada e não obriga a fila de gravação a ir ao disco (olha a fila em memória e o banco).
+     * É a consulta da barra de tradução do leitor, que se repete enquanto ele lê.
+     */
+    suspend fun peek(requests: List<TranslationRequest>): List<Boolean> = cached(requests)
+    /**
      * Apaga do cache os resultados destes pedidos (o leitor quer refazer ou liberar a tradução de um trecho/capítulo).
      * Só mexe no cache de traduções: nada do livro, do progresso, das marcas ou do vocabulário. Devolve quantos saíram.
      */
@@ -133,6 +138,13 @@ class LocalTranslationEngine(
         val keys = requests.map { cacheKey(spec, it) }
         val pinBook = requests.firstOrNull { it.pin && it.bookId != null }?.bookId
         val found = withContext(Dispatchers.IO) { cache.existing(keys, pinBook) }
+        return keys.map { it in found }
+    }
+
+    override suspend fun peek(requests: List<TranslationRequest>): List<Boolean> {
+        val spec = models.installed.value ?: return requests.map { false }
+        val keys = requests.map { cacheKey(spec, it) }
+        val found = withContext(Dispatchers.IO) { cache.peek(keys) }
         return keys.map { it in found }
     }
 

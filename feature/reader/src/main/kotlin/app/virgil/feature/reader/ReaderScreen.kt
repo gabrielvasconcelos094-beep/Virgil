@@ -171,6 +171,11 @@ fun ReaderRoute(
         }
     }
     DisposableEffect(pretranslator) { onDispose { pretranslator?.stopFollowing() } }
+    // Leitor de tela ligado: um toque já oferece a marcação (o toque duplo rápido não é possível com TalkBack).
+    run {
+        val am = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        vm.screenReader = am?.isTouchExplorationEnabled == true
+    }
     // Parágrafo em que o leitor está (a barra de tradução marca esse ponto).
     var readingBlock by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.doc, state.chapterIndex) {
@@ -181,19 +186,17 @@ fun ReaderRoute(
             kotlinx.coroutines.delay(1_000)
         }
     }
-    // O que já está traduzido no capítulo todo, lido do cache: ao abrir, quando a tarefa termina um parágrafo, quando o cartão fecha
-    // e, enquanto a tradução à frente trabalha, a cada poucos segundos. Nunca roda o modelo nem fixa nada.
+    // O que já está traduzido no capítulo todo, lido do cache. Só por evento: ao abrir o capítulo, quando a tarefa ou a janela
+    // de leitura termina um parágrafo, quando o cartão fecha (as palavras sabidas podem ter mudado). Sem relógio; nunca roda o modelo.
     val jobState = pretranslator?.state?.collectAsStateWithLifecycle()?.value
     val jobBlocksDone = jobState?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }?.blocksDone ?: 0
     val jobPhase = jobState?.phase
-    LaunchedEffect(pretranslator, state.doc, state.language, state.chapterIndex, jobBlocksDone, jobPhase, lookupOpen, p.translateAhead) {
+    val followTick = pretranslator?.coverageTick?.collectAsStateWithLifecycle()?.value ?: 0
+    LaunchedEffect(lookupOpen) { if (!lookupOpen) pretranslator?.invalidateCoverage() }
+    LaunchedEffect(pretranslator, state.doc, state.language, state.chapterIndex, jobBlocksDone, jobPhase, lookupOpen, followTick) {
         val pt = pretranslator ?: return@LaunchedEffect
         val doc = state.doc ?: return@LaunchedEffect; val language = state.language ?: return@LaunchedEffect
-        while (true) {
-            pt.refreshCoverage(bookId, state.chapterIndex, language, doc)
-            if (!p.translateAhead) break
-            kotlinx.coroutines.delay(6_000)
-        }
+        pt.refreshCoverage(bookId, state.chapterIndex, language, doc)
     }
     ReaderScreen(
         state = state,
@@ -359,7 +362,8 @@ private fun ReaderScreen(
                         hasPrevious = state.chapterIndex > 0, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                         onVisibleAt = vm::onVisibleAt, onTargetConsumed = vm::scrollConsumed,
                         onPreviousChapter = vm::previousChapterAtEnd, onNextChapter = vm::nextChapter, onBookEnd = vm::reachedEnd,
-                        topInset = top, bottomInset = bottom + if (showBar) 48.dp else 0.dp,
+                        topInset = top, // fixo enquanto houver tradutor: a barra aparece e some (cartão, primeira tradução) sem refazer as linhas da página
+                        bottomInset = bottom + if (pretranslator != null) 48.dp else 0.dp,
                         coverBottomPx = if (overlay != null) cardHeight else 0,
                     )
                 } else ChapterContent(
@@ -567,7 +571,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SectionLabel("Ao tocar em uma palavra", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.WordTapMode.entries.forEach { m -> QuietChip(m.labelPt, prefs.wordTapMode == m) { vm.setWordTapMode(m) } } }
-                    Text(prefs.wordTapMode.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs))
+                    Text(prefs.wordTapMode.hintPt + " Com um leitor de tela ligado (TalkBack), um toque sempre fala e oferece a marcação.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs))
                     SwitchRow("Palavras que passo sem tocar ficam como conhecidas", "Ao virar a página sem tocar em nada; folhear rápido e pular não contam", prefs.knownByReading) { vm.setKnownByReading(it) }
                 }
             }

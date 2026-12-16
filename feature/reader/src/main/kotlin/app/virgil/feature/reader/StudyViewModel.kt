@@ -373,10 +373,10 @@ class StudyViewModel(
         prefetchJob?.cancel()
         lookupJob?.cancel(); ipaJob?.cancel(); dictJob?.cancel()
         marker.begin(
-            sel, term, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups != false,
+            sel, term, opened?.language ?: Language.EN_GB, prefs.value?.autoSaveLookups == true,
             create = { createEntry(sel, term, context, null) },
             onSaved = { saved -> _state.update { st -> st.copy(lookup = st.lookup?.takeIf { it.selection == sel }?.copy(saved = saved) ?: st.lookup) } },
-            readWord = { vocabulary.onTapReadWord(term, opened?.language ?: Language.EN_GB, opened?.book?.id, s.chapterIndex, keep = prefs.value?.autoSaveLookups != false) },
+            readWord = { vocabulary.onTapReadWord(term, opened?.language ?: Language.EN_GB, opened?.book?.id, s.chapterIndex, keep = prefs.value?.autoSaveLookups == true) },
         )
         val initial = if (engineAvailable()) TranslationUi.Working else TranslationUi.NoModel
         _state.update { it.copy(lookup = LookupUi(sel, term, context, initial, saved = false, ipa = if (showIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId)) }

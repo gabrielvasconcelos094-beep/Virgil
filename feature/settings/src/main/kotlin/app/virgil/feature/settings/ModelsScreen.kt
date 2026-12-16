@@ -69,6 +69,7 @@ import app.virgil.engine.translation.ModelSpec
 import app.virgil.engine.translation.ModelStore
 import app.virgil.engine.translation.Translator
 import app.virgil.engine.tts.VoiceCatalog
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,6 +100,8 @@ fun ModelsRoute(
     audio: ChapterAudioStore,
     onOpenAudioLibrary: () -> Unit,
     onBack: () -> Unit,
+    /** Quando presente, o backup leva e traz a voz escolhida por idioma, as vozes neurais escolhidas e o modo de toque em palavra. */
+    preferences: app.virgil.core.data.PreferencesRepository? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -152,7 +155,12 @@ fun ModelsRoute(
                             VoiceCatalog.all.filter { it.id in voicesInstalled }.map { m -> Exportable(m) { sink -> withContext(Dispatchers.IO) { voices.export(m.id, sink, onBytes) } } }
                         if (items.isEmpty()) "Não há nada instalado para exportar."
                         else {
-                            val lines = withContext(Dispatchers.IO) { ModelBackup.export(items, BackupConfig(activeTranslationModel = active?.id), SafBackupRoot(SafFolder(context, uri))) }
+                            val p = preferences?.preferences?.first()
+                            val config = BackupConfig(
+                                activeTranslationModel = active?.id,
+                                speechVoices = p?.speech?.voices.orEmpty(), speechNeural = p?.speech?.neural.orEmpty().sorted(), wordTapMode = p?.wordTapMode?.name,
+                            )
+                            val lines = withContext(Dispatchers.IO) { ModelBackup.export(items, config, SafBackupRoot(SafFolder(context, uri))) }
                             lines.joinToString("\n") { (if (it.ok) "✓ " else "✗ ") + it.title + ": " + it.message }
                         }
                     }
@@ -163,6 +171,7 @@ fun ModelsRoute(
                             if (r is ImportResult.Rejected && r.reason == Reason.UnknownModel) withContext(Dispatchers.IO) { voices.import(src, store.freeBytes(), onBytes) } else r
                         }
                         config?.activeTranslationModel?.let { id -> store.restoreActive(id) }
+                        if (config != null) preferences?.update { applyBackupChoices(config) }
                         if (lines.isEmpty()) "Essa pasta não tem modelos exportados pelo Virgil (nenhuma subpasta com manifest.json)."
                         else lines.joinToString("\n") { (if (it.ok) "✓ " else "✗ ") + it.title + ": " + it.message }
                     }
@@ -422,4 +431,11 @@ private fun VoiceCard(m: PackManifest, voices: VoiceStore, onDownload: () -> Uni
             else -> TonalButton("Baixar (${mb(m.totalBytes)})", onClick = onDownload, icon = Icons.Outlined.Download)
         }
     }
+}
+
+/** Aplica as escolhas de voz e de toque guardadas no backup (só o que o backup traz; nada é apagado). */
+internal suspend fun app.virgil.core.datastore.PreferencesStore.applyBackupChoices(config: BackupConfig) {
+    config.speechVoices.forEach { (iso, id) -> setVoice(iso, id) }
+    config.speechNeural.forEach { setNeuralVoice(it, true) }
+    config.wordTapMode?.let { n -> app.virgil.core.model.WordTapMode.entries.firstOrNull { it.name == n }?.let { setWordTapMode(it) } }
 }

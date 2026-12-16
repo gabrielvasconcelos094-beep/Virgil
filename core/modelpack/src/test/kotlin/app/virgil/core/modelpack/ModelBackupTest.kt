@@ -61,4 +61,18 @@ class ModelBackupTest {
         assertThat(BackupConfig.parse("""{"schema":9,"activeTranslationModel":"x"}""")).isNull()
         assertThat(BackupConfig.parse("lixo")).isNull()
     }
+
+    @Test fun `escolhas de voz e de toque em palavra vao e voltam no backup`() {
+        val c = BackupConfig(
+            activeTranslationModel = "m", speechVoices = mapOf("fr" to "fr-fr-x-vlf-local"), speechNeural = listOf("fr", "de"), wordTapMode = "Offer",
+        )
+        val back = BackupConfig.parse(c.toJson())
+        assertThat(back).isEqualTo(c)
+    }
+
+    @Test fun `backup antigo sem as escolhas novas ainda e lido e nao muda nada`() {
+        val old = BackupConfig.parse("""{"schema":1,"activeTranslationModel":"x"}""")!!
+        assertThat(old.activeTranslationModel).isEqualTo("x")
+        assertThat(old.speechVoices).isEmpty(); assertThat(old.speechNeural).isEmpty(); assertThat(old.wordTapMode).isNull()
+    }
 }

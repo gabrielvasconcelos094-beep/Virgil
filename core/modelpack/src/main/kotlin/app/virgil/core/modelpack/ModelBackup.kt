@@ -7,7 +7,14 @@ import java.io.File
 
 /** Configuração gravada junto do backup: o que o usuário tinha escolhido, para reaparecer depois de reinstalar. */
 @Serializable
-data class BackupConfig(val schema: Int = 1, val activeTranslationModel: String? = null) {
+data class BackupConfig(
+    val schema: Int = 1,
+    val activeTranslationModel: String? = null,
+    /** Escolhas de voz e de toque em palavra (1.0). Backups antigos não têm; ao importar, o que falta não muda nada. */
+    val speechVoices: Map<String, String> = emptyMap(),
+    val speechNeural: List<String> = emptyList(),
+    val wordTapMode: String? = null,
+) {
     companion object {
         const val FILE_NAME = "virgil-config.json"
         private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }

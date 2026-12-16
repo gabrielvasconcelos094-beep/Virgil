@@ -73,7 +73,7 @@ enum class WordTapMode(val labelPt: String, val hintPt: String) {
 data class AppPreferences(
     val theme: ThemeMode = ThemeMode.System,
     val reading: ReadingPreferences = ReadingPreferences(),
-    val autoSaveLookups: Boolean = true,
+    val autoSaveLookups: Boolean = false,
     val wordTapMode: WordTapMode = WordTapMode.Pronounce,
     val widgetRefresh: WidgetRefresh = WidgetRefresh.Every3h,
     val widgetTheme: WidgetTheme = WidgetTheme.System,

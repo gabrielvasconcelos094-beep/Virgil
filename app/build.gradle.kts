@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId = "app.virgil"
-        versionCode = 14
-        versionName = "0.9.0"
+        versionCode = 15
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // O ONNX Runtime e o llama.cpp só são compilados/empacotados para arm64-v8a.
         ndk { abiFilters += "arm64-v8a" }
