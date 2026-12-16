@@ -359,8 +359,9 @@ class PageModeTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
         fun menu(item: String) {
             compose.onRoot().performTouchInput { click(Offset(8f, height * 0.5f)) }
-            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Modo de leitura").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithContentDescription("Modo de leitura").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Mais opções").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Mais opções").performClick()      // o modo de leitura mora no menu "⋮"
+            compose.onNodeWithText("Modo de leitura").performClick()
             compose.onNodeWithText(item).performClick()
         }
         // vai para a página 5 (o capítulo I tem 11 no tamanho de teste) e guarda um texto que só está nela

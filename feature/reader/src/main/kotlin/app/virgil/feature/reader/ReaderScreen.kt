@@ -47,6 +47,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -165,6 +171,30 @@ fun ReaderRoute(
         }
     }
     DisposableEffect(pretranslator) { onDispose { pretranslator?.stopFollowing() } }
+    // Parágrafo em que o leitor está (a barra de tradução marca esse ponto).
+    var readingBlock by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.doc, state.chapterIndex) {
+        val doc = state.doc ?: return@LaunchedEffect
+        while (true) {
+            val offset = vm.currentPosition()?.second ?: 0
+            readingBlock = doc.blocks.indexOfLast { it.start <= offset }.coerceAtLeast(0)
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    // O que já está traduzido no capítulo todo, lido do cache: ao abrir, quando a tarefa termina um parágrafo, quando o cartão fecha
+    // e, enquanto a tradução à frente trabalha, a cada poucos segundos. Nunca roda o modelo nem fixa nada.
+    val jobState = pretranslator?.state?.collectAsStateWithLifecycle()?.value
+    val jobBlocksDone = jobState?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }?.blocksDone ?: 0
+    val jobPhase = jobState?.phase
+    LaunchedEffect(pretranslator, state.doc, state.language, state.chapterIndex, jobBlocksDone, jobPhase, lookupOpen, p.translateAhead) {
+        val pt = pretranslator ?: return@LaunchedEffect
+        val doc = state.doc ?: return@LaunchedEffect; val language = state.language ?: return@LaunchedEffect
+        while (true) {
+            pt.refreshCoverage(bookId, state.chapterIndex, language, doc)
+            if (!p.translateAhead) break
+            kotlinx.coroutines.delay(6_000)
+        }
+    }
     ReaderScreen(
         state = state,
         reading = p.reading,
@@ -193,6 +223,7 @@ fun ReaderRoute(
         pretranslator = pretranslator,
         bookId = bookId,
         appPrefs = p,
+        readingBlock = readingBlock,
     )
 }
 
@@ -220,10 +251,12 @@ private fun ReaderScreen(
     pretranslator: ChapterPretranslator? = null,
     bookId: Long = 0,
     appPrefs: app.virgil.core.model.AppPreferences = app.virgil.core.model.AppPreferences(),
+    readingBlock: Int = 0,
 ) {
     val paged = mode == ReadingMode.Page
     var cardHeight by remember { mutableIntStateOf(0) }
-    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type"
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type" | "audio" | "translate"
+    var focusBlock by rememberSaveable { mutableStateOf<Int?>(null) }
     val marks by vm.marks.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var followAudio by rememberSaveable { mutableStateOf(true) }
@@ -247,6 +280,11 @@ private fun ReaderScreen(
         if (!comfortable) listState.animateScrollToItem(b + 1)
     }
     Immersive(hidden = !state.controlsVisible && sheet == null)
+    // Barra de tradução do capítulo: só aparece quando há algo traduzido (ou uma tradução em andamento) neste capítulo.
+    val coverage = pretranslator?.coverage?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
+    val jobNow = pretranslator?.state?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
+    val showBar = state.doc != null && state.lookup == null && (coverage?.anyDone == true || jobNow?.running == true)
+    var controlsHeight by remember { mutableIntStateOf(0) }
 
     BackHandler(enabled = state.lookup != null || state.controlsVisible) {
         if (state.lookup != null) vm.clearSelection() else vm.hideControls()
@@ -320,13 +358,13 @@ private fun ReaderScreen(
                         hasPrevious = state.chapterIndex > 0, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                         onVisibleAt = vm::onVisibleAt, onTargetConsumed = vm::scrollConsumed,
                         onPreviousChapter = vm::previousChapterAtEnd, onNextChapter = vm::nextChapter, onBookEnd = vm::reachedEnd,
-                        topInset = top, bottomInset = bottom,
+                        topInset = top, bottomInset = bottom + if (showBar) 48.dp else 0.dp,
                         coverBottomPx = if (state.lookup != null) cardHeight else 0,
                     )
                 } else ChapterContent(
                     doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
                     selection = state.lookup?.selection, listState = listState,
-                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (state.lookup != null) 260.dp else 24.dp),
+                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (state.lookup != null) 260.dp else if (showBar) 64.dp else 24.dp),
                     gestures = gestures,
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                     onNextChapter = vm::nextChapter, marks = marks, note = note,
@@ -335,7 +373,7 @@ private fun ReaderScreen(
         }
 
         // Linha de progresso discreta, sempre visível no rodapé.
-        if (!paged && !state.controlsVisible && state.lookup == null && doc != null) {
+        if (!paged && !state.controlsVisible && state.lookup == null && doc != null && !showBar) {
             Text(
                 "${(state.progress * 100).toInt()}%",
                 style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary.copy(alpha = 0.7f),
@@ -343,11 +381,32 @@ private fun ReaderScreen(
             )
         }
 
+        if (showBar && pretranslator != null) {
+            val barBottom = if (state.controlsVisible) with(density) { controlsHeight.toDp() } else 0.dp
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .then(if (state.controlsVisible) Modifier else Modifier.navigationBarsPadding())
+                    .padding(bottom = barBottom)
+                    .background(Virgil.colors.background.copy(alpha = 0.94f))
+                    .padding(horizontal = Spacing.screen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TranslationBar(coverage, jobNow, readingBlock, onSegment = { focusBlock = it; sheet = "translate" }, modifier = Modifier.weight(1f))
+                if (!paged) Text("${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(start = Spacing.sm))
+            }
+        }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.TopCenter)) {
             TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, mode = mode, modes = modes, onMode = onMode)
         }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.BottomCenter)) {
-            BottomControls(state, onPrev = vm::previousChapter, onNext = vm::nextChapter, onType = { sheet = "type" }, onAudio = { sheet = "audio" }, audioActive = readingAloud || audioPlayback?.playing == true)
+            Box(Modifier.onSizeChanged { controlsHeight = it.height }) {
+                BottomControls(
+                    state, onPrev = vm::previousChapter, onNext = vm::nextChapter, onType = { sheet = "type" }, onAudio = { sheet = "audio" },
+                    audioActive = readingAloud || audioPlayback?.playing == true,
+                    onTranslate = if (pretranslator != null) ({ focusBlock = null; sheet = "translate" }) else null,
+                    translating = jobNow?.running == true,
+                )
+            }
         }
         AnimatedVisibility(
             state.lookup != null,
@@ -393,14 +452,18 @@ private fun ReaderScreen(
                 onInstallVoice = { openVoiceInstall(context) },
             )
         }
+        "translate" -> ModalBottomSheet(onDismissRequest = { sheet = null; focusBlock = null }, containerColor = Virgil.colors.surface) {
+            if (pretranslator != null) TranslateSheet(pretranslator, bookId, state, vm, readingBlock, focusBlock, appPrefs.batchOnlyWhileCharging, appPrefs.translateAhead)
+        }
         "type" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
-            ReadingSheet(reading, theme, appPrefs, vm, pretranslator, bookId, state)
+            ReadingSheet(reading, theme, appPrefs, vm)
         }
     }
 }
 
 @Composable
 private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, mode: ReadingMode, modes: List<ReadingMode>, onMode: ((ReadingMode) -> Unit)? = null) {
+    var more by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -412,39 +475,71 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
             IconButton(onClick = onBookmark) {
                 Icon(if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (bookmarked) "Remover marcador" else "Marcar esta página", tint = if (bookmarked) Virgil.colors.accent else Virgil.colors.textPrimary)
             }
-            if (onMode != null) {
-                Box {
-                    IconButton(onClick = { modeMenu = true }) { Icon(Icons.Outlined.AutoStories, "Modo de leitura") }
-                    ReadingModeMenu(modeMenu, { modeMenu = false }, mode, onMode, modes)
-                }
-            }
-            IconButton(onClick = onInfo) { Icon(Icons.Outlined.Info, "Sobre o livro e dificuldade") }
             IconButton(onClick = onToc) { Icon(Icons.AutoMirrored.Outlined.List, "Sumário e marcadores") }
+            // Modo de leitura e informações do livro ficam juntos num menu: são coisas que se mexe poucas vezes por livro.
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "Mais opções") }
+                DropdownMenu(more, { more = false }) {
+                    if (onMode != null) DropdownMenuItem(
+                        text = { Text("Modo de leitura") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
+                        onClick = { more = false; modeMenu = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sobre o livro e dificuldade") }, leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                        onClick = { more = false; onInfo() },
+                    )
+                }
+                if (onMode != null) ReadingModeMenu(modeMenu, { modeMenu = false }, mode, onMode, modes)
+            }
         }
         VirgilDivider()
     }
 }
 
+/**
+ * Controles de baixo: navegação entre capítulos na primeira linha; na segunda, as três coisas que se faz com o texto
+ * (ouvir, traduzir, ajustar a leitura), cada uma com ícone e nome.
+ */
 @Composable
-private fun BottomControls(state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit, onAudio: () -> Unit, audioActive: Boolean) {
+private fun BottomControls(
+    state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit, onAudio: () -> Unit, audioActive: Boolean,
+    onTranslate: (() -> Unit)? = null, translating: Boolean = false,
+) {
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).navigationBarsPadding()) {
         VirgilDivider()
-        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrev, enabled = state.chapterIndex > 0) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Capítulo anterior") }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Capítulo ${state.chapterIndex + 1} de ${state.chapterCount}", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textPrimary)
                 Text("${(state.progress * 100).toInt()}% do livro", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
             }
-            IconButton(onClick = onAudio) { Icon(Icons.Outlined.Headphones, "Áudio: ler em voz alta e áudio do capítulo", tint = if (audioActive) Virgil.colors.primary else Virgil.colors.textPrimary) }
-            IconButton(onClick = onType) { Icon(Icons.Outlined.TextFields, "Tipografia e tema") }
             IconButton(onClick = onNext, enabled = !state.isLastChapter) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Próximo capítulo") }
         }
+        Row(Modifier.fillMaxWidth().padding(bottom = Spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
+            ControlAction(Icons.Outlined.Headphones, "Áudio", "Áudio: ler em voz alta e áudio do capítulo", onAudio, active = audioActive)
+            if (onTranslate != null) ControlAction(Icons.Outlined.Translate, "Traduzir", "Tradução do capítulo", onTranslate, active = translating)
+            ControlAction(Icons.Outlined.TextFields, "Texto", "Tipografia e tema", onType)
+        }
+    }
+}
+
+@Composable
+private fun ControlAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, description: String, onClick: () -> Unit, active: Boolean = false) {
+    val tint = if (active) Virgil.colors.primary else Virgil.colors.textPrimary
+    Column(
+        Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 48.dp)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = description, onClick = onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
     }
 }
 
 /** Folha "Aa": Tema, Fonte e Leitura (como a tradução aparece ao tocar numa palavra). Cada linha altera uma preferência real. */
 @Composable
-private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.model.ThemeMode, prefs: app.virgil.core.model.AppPreferences, vm: ReaderViewModel, pretranslator: ChapterPretranslator?, bookId: Long, state: ReaderUiState) {
+private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.model.ThemeMode, prefs: app.virgil.core.model.AppPreferences, vm: ReaderViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(1) }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Spacing.lg)) {
         TabRow(
@@ -464,7 +559,6 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {
-                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm, prefs.batchOnlyWhileCharging, prefs.translateAhead)
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
@@ -537,97 +631,4 @@ internal fun openVoiceInstall(context: android.content.Context) {
     val install = android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     val settings = android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(install) }.recoverCatching { context.startActivity(settings) }
-}
-
-/** "Traduzir o capítulo agora": deixa no cache a tradução de cada frase e palavra, para tocar só mostrar. */
-@Composable
-private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel, onlyCharging: Boolean, ahead: Boolean) {
-    val st by p.state.collectAsStateWithLifecycle()
-    val doc = state.doc
-    val language = state.language
-    // Ao abrir: se este capítulo ficou pela metade antes de o app ser encerrado, mostra o que já está pronto.
-    LaunchedEffect(bookId, state.chapterIndex, doc, language) { if (doc != null && language != null) p.inspect(bookId, state.chapterIndex, language, doc) }
-    val mine = st.bookId == bookId && st.chapterIndex == state.chapterIndex
-    SectionLabel("Tradução do capítulo")
-    SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; para quando você toca numa palavra, o aparelho esquenta ou a bateria baixa", ahead) { vm.setTranslateAhead(it) }
-    SwitchRow("Traduzir o capítulo só com o carregador", "A tradução em lote fica aguardando enquanto o aparelho não estiver carregando", onlyCharging) { vm.setBatchOnlyWhileCharging(it) }
-    Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
-            "Traduz de uma vez as frases e as palavras deste capítulo, a partir de onde você está, um parágrafo por vez. Depois, tocar numa palavra só mostra o resultado. Usa o processador e a bateria; funciona com o app aberto e para sozinha se o aparelho esquentar ou a bateria ficar baixa.",
-            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
-        )
-        if (mine) {
-            st.message()?.let {
-                val attention = st.phase == JobPhase.Paused
-                Text(it, style = MaterialTheme.typography.labelLarge, color = if (attention) Virgil.colors.primary else Virgil.colors.textSecondary)
-            }
-            if (st.blocks.isNotEmpty()) {
-                BlockStrip(st.blocks, st.currentBlock)
-                Text(
-                    "${st.blocksDone} concluídos · ${st.blocksPending} pendentes" + (if (st.blocksError > 0) " · ${st.blocksError} com erro" else "") + " · ${st.blocks.size} parágrafos",
-                    style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary,
-                )
-                Text("${st.done} de ${st.total} itens (frases e palavras)", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-            }
-            if (st.skippedKnown > 0 && st.running) Text("${st.skippedKnown} palavras que você já conhece ficaram de fora.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-            if (st.phase == JobPhase.Finished) st.stats?.takeIf { it.inferredItems > 0 }?.let { m ->
-                Text(
-                    "Medido neste aparelho: ${m.inferredItems} itens traduzidos pelo modelo, ${m.avgItemMs} ms em média; ${m.thermalPauses} pausas por calor, ${m.batteryPauses} por bateria.",
-                    style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
-                )
-            }
-            st.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error) }
-        } else {
-            st.error?.takeIf { st.bookId == bookId }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error) }
-        }
-        val begin = {
-            if (doc != null && language != null) {
-                val from = if (mine && st.phase == JobPhase.Interrupted) st.fromBlock
-                else vm.currentPosition()?.let { (_, o) -> doc.blocks.indexOfLast { it.start <= o }.coerceAtLeast(0) } ?: 0
-                p.start(bookId, state.chapterIndex, language, doc, from)
-            }
-        }
-        if (!mine && st.running) {
-            val where = if (st.bookId == bookId) "o capítulo ${st.chapterIndex + 1}" else "outro livro"
-            Text("A tradução de $where está em andamento. Pause ou cancele para traduzir este capítulo.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
-            st.message()?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary) }
-        }
-        if (st.running) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                val manuallyPaused = st.phase == JobPhase.Paused && (st.pause == PauseReason.Manual || st.pause == PauseReason.ModelUnavailable)
-                if (manuallyPaused) TonalButton("Retomar", onClick = p::resume, compact = true)
-                else TonalButton("Pausar", onClick = p::pause, compact = true)
-                TonalButton("Cancelar", onClick = p::cancel, compact = true)
-            }
-        } else {
-            TonalButton(
-                when {
-                    mine && st.phase == JobPhase.Interrupted -> "Continuar a traduzir o capítulo"
-                    mine && st.phase == JobPhase.Cancelled && st.done > 0 -> "Continuar a traduzir o capítulo"
-                    else -> "Traduzir este capítulo agora"
-                },
-                onClick = begin, enabled = doc != null && language != null, compact = true,
-            )
-        }
-    }
-}
-
-/** Faixa de parágrafos: cada traço é um parágrafo (ou um grupo deles, se forem muitos), colorido pelo estado. */
-@Composable
-private fun BlockStrip(blocks: List<BlockState>, current: Int) {
-    val maxSegments = 60
-    val per = (blocks.size + maxSegments - 1) / maxSegments
-    val segments = blocks.chunked(per.coerceAtLeast(1))
-    val curSeg = if (current >= 0) current / per.coerceAtLeast(1) else -1
-    Row(Modifier.fillMaxWidth().height(8.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-        segments.forEachIndexed { i, g ->
-            val color = when {
-                i == curSeg -> Virgil.colors.primary
-                g.any { it == BlockState.Error } -> Virgil.colors.error
-                g.all { it == BlockState.Done } -> Virgil.colors.primary.copy(alpha = 0.55f)
-                else -> Virgil.colors.textSecondary.copy(alpha = 0.18f)
-            }
-            Box(Modifier.weight(1f).fillMaxHeight().background(color))
-        }
-    }
 }
