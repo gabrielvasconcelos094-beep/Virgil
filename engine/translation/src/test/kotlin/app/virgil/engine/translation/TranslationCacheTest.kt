@@ -133,4 +133,32 @@ class TranslationCacheTest {
         assertThat(row.pinned).isTrue(); assertThat(row.bookId).isEqualTo(3)
         assertThat(db.vocabulary().observeLookupCount().first()).isEqualTo(0)
     }
+
+    @Test fun `cached diz o que ja esta pronto, so fixa quando o pedido e de capitulo e enxerga a fila de fundo`() = runBlocking {
+        val fg = word(background = false)
+        val engine = engineWith(fg, "brilhante")
+        val other = fg.copy(text = "dim", context = "A dim lamp.")
+        val key = LocalTranslationEngine.cacheKey(spec, fg)
+        // consulta sem pin (como o "continuar" ao abrir o painel): nada é fixado
+        assertThat(engine.cached(listOf(fg, other))).containsExactly(true, false).inOrder()
+        assertThat(db.translationCache().get(key)!!.pinned).isFalse()
+        // pedido de capítulo: fixa o que já existe
+        assertThat(engine.cached(listOf(fg.copy(pin = true, background = true), other.copy(pin = true, background = true)))).containsExactly(true, false).inOrder()
+        assertThat(db.translationCache().get(key)!!.pinned).isTrue()
+    }
+
+    @Test fun `cancelBackground sem trabalho de fundo em andamento nao faz nada`() {
+        val engine = runBlocking { engineWith(word(background = false, book = null), "x") }
+        engine.cancelBackground()          // não pode lançar nem afetar um pedido futuro
+        val r = runBlocking { withTimeout(5_000) { engine.translate(word(background = false, book = null)).toList() } }
+        assertThat(r.filterIsInstance<TranslationEvent.Done>().single().text).isEqualTo("x")
+    }
+
+    @Test fun `existing enxerga resultados de fundo que ainda estao na fila`() = runBlocking {
+        val cache = TranslationCache(db, clock = { 1L }, flushEvery = 50)
+        cache.store(entry(1, book = 3), deferred = true)
+        assertThat(cache.pendingCount()).isEqualTo(1)
+        assertThat(cache.existing(listOf("k1", "k2"), pinBook = 3)).containsExactly("k1")
+        assertThat(db.translationCache().get("k1")!!.pinned).isTrue()
+    }
 }

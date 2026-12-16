@@ -89,6 +89,8 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         prefs = p,
         readKnownCount = readKnown,
         onKnownByReading = { scope.launch { prefsRepo.update { setKnownByReading(it) } } },
+        onBatchCharging = { scope.launch { prefsRepo.update { setBatchOnlyWhileCharging(it) } } },
+        onBatchMinBattery = { v -> scope.launch { prefsRepo.update { setBatchMinBattery(v) } } },
         onForgetReadKnown = { scope.launch { vocabulary?.forgetReadKnown() } },
         storage = storage,
         onClearTranslations = { all -> scope.launch { savedData?.clearTranslations(all) } },
@@ -140,6 +142,8 @@ fun SettingsScreen(
     onWidgetExample: (Boolean) -> Unit = {},
     readKnownCount: Int = 0,
     onKnownByReading: (Boolean) -> Unit = {},
+    onBatchCharging: (Boolean) -> Unit = {},
+    onBatchMinBattery: (Int) -> Unit = {},
     onForgetReadKnown: () -> Unit = {},
     storage: app.virgil.core.data.TranslationStorage = app.virgil.core.data.TranslationStorage(0, 0, 0L),
     onClearTranslations: (Boolean) -> Unit = {},
@@ -212,6 +216,21 @@ fun SettingsScreen(
                 app.virgil.core.designsystem.component.TonalButton("Esquecer essas palavras", onClick = onForgetReadKnown, compact = true)
             }
         }
+
+        Divider()
+        SectionLabel("Tradução em lote e bateria")
+        Text(
+            "Vale para \"Traduzir este capítulo agora\" e para traduzir à frente. Tocar numa palavra nunca é limitado por estas regras. " +
+                "Em qualquer caso o app pausa sozinho quando o Android avisa que o aparelho esquentou, quando a economia de bateria está ligada ou quando a bateria passa do mínimo abaixo, e retoma quando as condições voltam.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen),
+        )
+        SwitchRow("Processar IA somente quando o dispositivo estiver carregando", "A tradução do capítulo fica aguardando o carregador. Só funciona com o app aberto.", prefs.batchOnlyWhileCharging) { onBatchCharging(it) }
+        Text("Bateria mínima para continuar sem carregador", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs))
+        ChipRow { app.virgil.core.model.power.BatchSettings.MIN_BATTERY_CHOICES.forEach { v -> QuietChip("$v%", prefs.batchMinBattery == v) { onBatchMinBattery(v) } } }
+        Text(
+            "Ao baixar do mínimo, a tradução pausa; volta quando a bateria sobe 3 pontos ou o carregador é ligado. No Android 9 não há aviso de temperatura do sistema: só o sinal de superaquecimento da bateria é considerado.",
+            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen),
+        )
 
         Divider()
         SectionLabel("Traduções guardadas no aparelho")
