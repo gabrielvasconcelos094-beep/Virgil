@@ -62,10 +62,19 @@ enum class WidgetRefresh(val minutes: Long, val labelPt: String) {
 
 enum class WidgetTheme(val labelPt: String) { System("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
 
+/** O que um toque numa palavra do texto faz (Rolagem e Página). */
+enum class WordTapMode(val labelPt: String, val hintPt: String) {
+    /** Um toque fala a palavra, sem caixa; dois toques rápidos na mesma palavra abrem a caixa de marcação. */
+    Pronounce("Falar; dois toques marcam", "Um toque só fala a palavra e mostra a tradução curta, sem abrir nada. Dois toques rápidos na mesma palavra abrem uma caixa pequena para marcar."),
+    /** Um toque fala a palavra e já abre a caixa de marcação. */
+    Offer("Falar e oferecer a marcação", "Um toque fala a palavra e abre a caixa pequena para marcar na hora. Mais direto, com um toque a mais na tela."),
+}
+
 data class AppPreferences(
     val theme: ThemeMode = ThemeMode.System,
     val reading: ReadingPreferences = ReadingPreferences(),
     val autoSaveLookups: Boolean = true,
+    val wordTapMode: WordTapMode = WordTapMode.Pronounce,
     val widgetRefresh: WidgetRefresh = WidgetRefresh.Every3h,
     val widgetTheme: WidgetTheme = WidgetTheme.System,
     val widgetShowExample: Boolean = true,

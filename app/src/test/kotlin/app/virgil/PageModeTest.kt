@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -284,15 +285,15 @@ class PageModeTest {
         // toque numa palavra da última linha da página: marca, abre o cartão e a página sobe para a palavra ficar acima dele
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
         val before = compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top
-        compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height - 44f)) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(PageContentTag).performTouchInput { val p = Offset(width * 0.12f, height - 44f); click(p); advanceEventTime(60); click(p) }   // dois toques: caixa de marcação
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         val during = compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top
         println("PAGINA-CARTAO topo antes=$before durante=$during")
         assertThat(during.value).isLessThan(before.value)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/pagina-consulta.png")
         compose.onNodeWithContentDescription("Fechar").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(5_000) { compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top == before }
 
         // passa as páginas até o capítulo II
@@ -416,8 +417,8 @@ class PageModeTest {
                 compose.waitUntil(8_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 compose.waitForIdle()
                 assertThat(pageHeight()).isEqualTo(before)
-                compose.onNodeWithContentDescription("Fechar").performClick()
-                compose.waitUntil(5_000) { compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes().isEmpty() }
+                compose.onAllNodesWithText("O que você quer marcar?").assertCountEquals(0)      // um toque só fala e mostra a nota: sem caixa
+                Thread.sleep(500)                                                            // o próximo toque não conta como segundo toque
                 compose.waitForIdle()
             }
         }

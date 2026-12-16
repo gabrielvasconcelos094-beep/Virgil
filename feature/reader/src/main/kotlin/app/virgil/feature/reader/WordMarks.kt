@@ -40,6 +40,8 @@ internal fun AnnotatedString.Builder.applyMarks(text: String, words: MarkedWords
         val style = when (kind) {
             MarkKind.Meaning -> SpanStyle(background = words.paint.meaning)
             MarkKind.Pronunciation -> SpanStyle(background = words.paint.pronunciation, textDecoration = TextDecoration.Underline)
+            // ambos: o preenchimento do significado com o sublinhado da pronúncia (a cor sozinha não diferencia)
+            MarkKind.Both -> SpanStyle(background = words.paint.meaning, textDecoration = TextDecoration.Underline)
         }
         addStyle(style, r.first, r.last + 1)
     }

@@ -283,7 +283,8 @@ private fun ReaderScreen(
     // Barra de tradução do capítulo: só aparece quando há algo traduzido (ou uma tradução em andamento) neste capítulo.
     val coverage = pretranslator?.coverage?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
     val jobNow = pretranslator?.state?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
-    val showBar = state.doc != null && state.lookup == null && (coverage?.anyDone == true || jobNow?.running == true)
+    val overlay = state.lookup?.view?.takeIf { it != LookupView.Note }      // Card ou Box: ocupa o rodapé; a nota no texto não
+    val showBar = state.doc != null && overlay == null && (coverage?.anyDone == true || jobNow?.running == true)
     var controlsHeight by remember { mutableIntStateOf(0) }
 
     BackHandler(enabled = state.lookup != null || state.controlsVisible) {
@@ -306,12 +307,12 @@ private fun ReaderScreen(
     }
     // Mantém a passagem selecionada visível acima do cartão de consulta.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(state.lookup?.selection?.blockIndex, paged) {
-        if (paged) return@LaunchedEffect
+    LaunchedEffect(state.lookup?.selection?.blockIndex, overlay, paged) {
+        if (paged || overlay == null) return@LaunchedEffect
         val sel = state.lookup?.selection ?: return@LaunchedEffect
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == sel.blockIndex + 1 } ?: return@LaunchedEffect
-        val cardTop = info.viewportEndOffset - with(density) { 300.dp.roundToPx() }
+        val cardTop = info.viewportEndOffset - with(density) { (if (overlay == LookupView.Box) 190.dp else 300.dp).roundToPx() }
         val itemBottom = item.offset + item.size
         if (itemBottom > cardTop) {
             // Rola o suficiente para o fim do parágrafo ficar acima do cartão, sem tirar seu início da tela.
@@ -359,12 +360,12 @@ private fun ReaderScreen(
                         onVisibleAt = vm::onVisibleAt, onTargetConsumed = vm::scrollConsumed,
                         onPreviousChapter = vm::previousChapterAtEnd, onNextChapter = vm::nextChapter, onBookEnd = vm::reachedEnd,
                         topInset = top, bottomInset = bottom + if (showBar) 48.dp else 0.dp,
-                        coverBottomPx = if (state.lookup != null) cardHeight else 0,
+                        coverBottomPx = if (overlay != null) cardHeight else 0,
                     )
                 } else ChapterContent(
                     doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
                     selection = state.lookup?.selection, listState = listState,
-                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (state.lookup != null) 260.dp else if (showBar) 64.dp else 24.dp),
+                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (overlay == LookupView.Card) 260.dp else if (overlay == LookupView.Box) 170.dp else if (showBar) 64.dp else 24.dp),
                     gestures = gestures,
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                     onNextChapter = vm::nextChapter, marks = marks, note = note,
@@ -409,7 +410,7 @@ private fun ReaderScreen(
             }
         }
         AnimatedVisibility(
-            state.lookup != null,
+            overlay != null,
             enter = slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180)),
             exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140)),
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { cardHeight = it.height },
@@ -425,7 +426,10 @@ private fun ReaderScreen(
                     onPlay = vm::speak,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                LookupCard(
+                if (l.view == LookupView.Box) WordBox(
+                    l, mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown,
+                    onDetails = vm::openCard, onClose = vm::clearSelection,
+                ) else LookupCard(
                     l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls,
                     onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary,
                     mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown,
@@ -561,7 +565,9 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 else -> {
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
-                    SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
+                    SectionLabel("Ao tocar em uma palavra", Modifier.padding(top = Spacing.md))
+                    ChipRow { app.virgil.core.model.WordTapMode.entries.forEach { m -> QuietChip(m.labelPt, prefs.wordTapMode == m) { vm.setWordTapMode(m) } } }
+                    Text(prefs.wordTapMode.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs))
                     SwitchRow("Palavras que passo sem tocar ficam como conhecidas", "Ao virar a página sem tocar em nada; folhear rápido e pular não contam", prefs.knownByReading) { vm.setKnownByReading(it) }
                 }
             }

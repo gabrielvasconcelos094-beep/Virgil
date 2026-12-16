@@ -5,8 +5,9 @@ enum class SelectionKind { Word, Expression, Sentence, Paragraph }
 
 /** O que o leitor não sabe de uma palavra marcada. */
 enum class MarkKind(val labelPt: String) {
-    Meaning("Não sei o significado"),
-    Pronunciation("Não sei a pronúncia"),
+    Meaning("Não conheço o significado"),
+    Pronunciation("Não conheço a pronúncia"),
+    Both("Tenho dificuldade com ambos"),
 }
 
 /** Estado de aprendizagem de uma entrada de vocabulário. */

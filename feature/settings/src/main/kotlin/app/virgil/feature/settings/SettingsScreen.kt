@@ -99,6 +99,8 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         onTheme = { scope.launch { prefsRepo.update { setTheme(it) } } },
         onReading = { scope.launch { prefsRepo.update { setReading(it) } } },
         onAutoSave = { scope.launch { prefsRepo.update { setAutoSave(it) } } },
+        onWordTapMode = { scope.launch { prefsRepo.update { setWordTapMode(it) } } },
+        onTapSpeak = { scope.launch { prefsRepo.update { setSpeechAutoPlay(it) } } },
         onTranslationStyle = { scope.launch { prefsRepo.update { setTranslationStyle(it) } } },
         onWordSource = { scope.launch { prefsRepo.update { setWordSource(it) } } },
         onAutoTranslateUnits = { scope.launch { prefsRepo.update { setAutoTranslateUnits(it) } } },
@@ -125,6 +127,8 @@ fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     onReading: (ReadingPreferences) -> Unit,
     onAutoSave: (Boolean) -> Unit,
+    onWordTapMode: (app.virgil.core.model.WordTapMode) -> Unit = {},
+    onTapSpeak: (Boolean) -> Unit = {},
     onTranslationStyle: (TranslationStyle) -> Unit = {},
     onWordSource: (WordTranslationSource) -> Unit = {},
     onAutoTranslateUnits: (Boolean) -> Unit = {},
@@ -203,8 +207,24 @@ fun SettingsScreen(
         }
 
         Divider()
+        SectionLabel("Ao tocar em uma palavra")
+        Text("Vale na Rolagem e na Página. Nada é marcado sem você escolher: a marca só vem da caixa de marcação.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+        app.virgil.core.model.WordTapMode.entries.forEach { m ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onWordTapMode(m) }.padding(start = Spacing.screen - 12.dp, end = Spacing.screen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = prefs.wordTapMode == m, onClick = null, modifier = Modifier.padding(12.dp), colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = Virgil.colors.primary))
+                Column(Modifier.padding(vertical = Spacing.xs)) {
+                    Text(m.labelPt, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary)
+                    Text(m.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                }
+            }
+        }
+        SwitchRow("Falar a palavra ao tocar", "Usa a voz do sistema escolhida para o idioma em Voz e transcrição fonética", prefs.speech.autoPlay) { onTapSpeak(it) }
+        Divider()
         SectionLabel("Vocabulário")
-        SwitchRow("Marcar palavras tocadas como \"não sei\"", "Cada palavra tocada entra no vocabulário e fica realçada no texto até você tocar nela e escolher \"Já sei\"", prefs.autoSaveLookups) { onAutoSave(it) }
+        SwitchRow("Marcar como \"não sei\" ao consultar no cartão", "Vale para os modos Frase e Parágrafo e para expressões escolhidas com toque longo. Na Rolagem e na Página a marca é sempre escolhida por você.", prefs.autoSaveLookups) { onAutoSave(it) }
         SwitchRow(
             "Palavras que passo sem tocar ficam como conhecidas",
             "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Tocar numa delas depois a devolve como palavra nova.",

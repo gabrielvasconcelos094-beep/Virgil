@@ -42,6 +42,7 @@ class PreferencesStore(context: Context) {
         val keepScreenOn = booleanPreferencesKey("reading_keep_screen_on")
         val brightness = floatPreferencesKey("reading_brightness")
         val autoSave = booleanPreferencesKey("auto_save_lookups")
+        val wordTapMode = stringPreferencesKey("word_tap_mode")
         val widgetRefresh = stringPreferencesKey("widget_refresh")
         val widgetTheme = stringPreferencesKey("widget_theme")
         val widgetExample = booleanPreferencesKey("widget_example")
@@ -81,6 +82,7 @@ class PreferencesStore(context: Context) {
                     brightness = p[K.brightness] ?: r.brightness,
                 ),
                 autoSaveLookups = p[K.autoSave] ?: d.autoSaveLookups,
+                wordTapMode = p[K.wordTapMode].toEnum(d.wordTapMode),
                 widgetRefresh = p[K.widgetRefresh].toEnum(d.widgetRefresh),
                 widgetTheme = p[K.widgetTheme].toEnum(d.widgetTheme),
                 widgetShowExample = p[K.widgetExample] ?: d.widgetShowExample,
@@ -106,6 +108,7 @@ class PreferencesStore(context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) = store.edit { it[K.theme] = mode.name }
     suspend fun setAutoSave(enabled: Boolean) = store.edit { it[K.autoSave] = enabled }
+    suspend fun setWordTapMode(value: app.virgil.core.model.WordTapMode) = store.edit { it[K.wordTapMode] = value.name }
     suspend fun setWidgetRefresh(value: WidgetRefresh) = store.edit { it[K.widgetRefresh] = value.name }
     suspend fun setWidgetTheme(value: WidgetTheme) = store.edit { it[K.widgetTheme] = value.name }
     suspend fun setWidgetShowExample(value: Boolean) = store.edit { it[K.widgetExample] = value }
