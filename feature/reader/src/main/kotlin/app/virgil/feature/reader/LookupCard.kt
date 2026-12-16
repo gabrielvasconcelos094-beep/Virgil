@@ -118,7 +118,7 @@ internal fun LookupCard(
                 }
                 Spacer(Modifier.height(Spacing.sm))
                 if (isTerm && l.dictionary.isNotEmpty()) {
-                    DictionaryBlock(l.dictionary, onOpenDictionaryEntry, dictionaryImages, contextual = savedTranslation(l))
+                    DictionaryBlock(l.dictionary, onOpenDictionaryEntry, dictionaryImages)
                     Spacer(Modifier.height(Spacing.sm))
                 }
                 if (!isTerm) TranslationArea(l.translation, isTerm, onOpenSettings, onTranslateInContext)

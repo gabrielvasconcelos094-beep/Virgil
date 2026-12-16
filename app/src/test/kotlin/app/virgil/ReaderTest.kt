@@ -540,8 +540,8 @@ class ReaderTest {
         lib.close()
     }
 
-    /** Verbete bilíngue: resumo por classe, a tradução que bate com a da IA em destaque, exemplos atrás de um toque (verbete sintético). */
-    @Test fun verbeteBilingueMostraResumoDestaqueEExemplosSobDemanda() {
+    /** Verbete bilíngue: todas as traduções marcadas, exemplos atrás de um toque (verbete sintético). */
+    @Test fun verbeteBilingueMarcaTodasAsTraducoesEEscondeExemplos() {
         val fake = object : Translator by FakeTranslator() {
             override fun translate(request: TranslationRequest) = flow {
                 emit(TranslationEvent.Started)
@@ -567,10 +567,10 @@ class ReaderTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
         openCard()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Exemplos e expressões").fetchSemanticsNodes().isNotEmpty() }
-        // o exemplo está escondido; a linha de resumo traz as traduções por classe
+        // o exemplo está escondido; as traduções do verbete aparecem marcadas
         compose.onAllNodesWithText("she did not reply:", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("responder", substring = true).fetchSemanticsNodes().isNotEmpty().let { assertThat(it).isTrue() }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-resumo.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-destaque.png")
         compose.onNodeWithText("Exemplos e expressões").performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("she did not reply:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Ocultar exemplos e expressões").assertExists()

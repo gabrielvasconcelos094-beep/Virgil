@@ -27,13 +27,6 @@ class EntryDigestTest {
         assertTrue(d.compact.rich.text.contains("maré") && d.compact.rich.text.contains("tendência"))
     }
 
-    @Test fun resumoAgrupaPorClasseSemRepetir() {
-        val d = digest(marked)!!
-        assertEquals(listOf("n.", "v."), d.summary.map { it.pos })
-        assertEquals(listOf("maré", "corrente", "tendência"), d.summary[0].glosses.map { it.text })
-        assertEquals(listOf("fluir"), d.summary[1].glosses.map { it.text })
-    }
-
     @Test fun compactoReposicionaOsTrechosMarcados() {
         val d = digest(marked)!!
         for (g in d.compact.glosses) assertEquals(g.text, d.compact.rich.text.substring(g.start, g.end))
@@ -102,37 +95,5 @@ class EntryDigestTest {
     @Test fun traducaoEntreParentesesNaoContaComoGlosa() {
         val d = digest("""<div><b>fine</b> ■ <i>adj.</i> <span lang="pt">bom</span> (<span lang="pt">multa</span>)</div>""")!!
         assertEquals(listOf("bom"), d.full.glossTexts())
-    }
-
-    // ---------------------------------------------------------------- correspondência com a tradução da IA
-
-    private fun gl(vararg t: String) = t.mapIndexed { i, s -> Gloss(i * 10, i * 10 + s.length, s, null) }
-
-    @Test fun correspondenciaPorRadicalAcertaFormasFlexionadas() {
-        val g = gl("responder", "retrucar", "reagir")
-        assertEquals(listOf("responder"), EntryAnalyzer.matching(g, "ele respondeu").map { it.text })
-        assertEquals(listOf("retrucar"), EntryAnalyzer.matching(g, "Retrucou com raiva").map { it.text })
-    }
-
-    @Test fun correspondenciaIgnoraAcentoECaixa() {
-        assertEquals(listOf("maré"), EntryAnalyzer.matching(gl("maré", "corrente"), "A MARE subiu").map { it.text })
-    }
-
-    @Test fun correspondenciaDeVariasPalavrasExigeTodas() {
-        val g = gl("ponto de vista", "opinião")
-        assertEquals(emptyList<String>(), EntryAnalyzer.matching(g, "o ponto era claro").map { it.text })
-        assertEquals(listOf("ponto de vista"), EntryAnalyzer.matching(g, "seu ponto de vista mudou").map { it.text })
-    }
-
-    @Test fun semCertezaNaoDestacaNada() {
-        assertTrue(EntryAnalyzer.matching(gl("maré", "corrente"), "oceano").isEmpty())
-        assertTrue(EntryAnalyzer.matching(gl("maré"), null).isEmpty())
-        assertTrue(EntryAnalyzer.matching(gl("maré"), "   ").isEmpty())
-    }
-
-    @Test fun radicalNaoCurtaDemaisParaPalavrasPequenas() {
-        // "mar" e "maré" não são a mesma palavra
-        assertTrue(EntryAnalyzer.matching(gl("maré"), "o mar").isEmpty())
-        assertEquals("casa", EntryAnalyzer.stem("casas"))   // plural simples de palavra curta ainda casa
     }
 }

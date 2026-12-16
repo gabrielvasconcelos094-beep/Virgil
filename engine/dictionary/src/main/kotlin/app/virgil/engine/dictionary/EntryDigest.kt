@@ -1,12 +1,7 @@
 package app.virgil.engine.dictionary
 
-import java.text.Normalizer
-
 /** Uma tradução da palavra dentro do verbete: o trecho [start, end) do texto, sem exemplos nem rótulos. */
 data class Gloss(val start: Int, val end: Int, val text: String, val pos: String?)
-
-/** As traduções de uma classe gramatical, sem repetição, para a linha de resumo do cartão. */
-data class PosSummary(val pos: String?, val glosses: List<Gloss>)
 
 /**
  * O verbete em duas versões: a completa e a compacta (sem exemplos nem expressões). Em ambas, [rich] traz os estilos
@@ -14,7 +9,7 @@ data class PosSummary(val pos: String?, val glosses: List<Gloss>)
  */
 class EntryView(val rich: RichText, val glosses: List<Gloss>)
 
-class EntryDigest(val full: EntryView, val compact: EntryView, val summary: List<PosSummary>, val examplesHidden: Boolean) {
+class EntryDigest(val full: EntryView, val compact: EntryView, val examplesHidden: Boolean) {
     /** Há traduções reconhecidas? Sem elas (ex.: dicionário só de definições) o cartão mostra o verbete como veio. */
     val hasGlosses: Boolean get() = full.glosses.isNotEmpty()
 }
@@ -80,7 +75,7 @@ object EntryAnalyzer {
         )
         val full = EntryView(withMarks, glosses)
         val compact = compact(withMarks, glosses, examples)
-        return EntryDigest(full, compact, summarize(glosses), examplesHidden = examples.isNotEmpty())
+        return EntryDigest(full, compact, examplesHidden = examples.isNotEmpty())
     }
 
     // ------------------------------------------------------------------ uma linha
@@ -200,17 +195,7 @@ object EntryAnalyzer {
         return Gloss(s, e, g, pos)
     }
 
-    // ------------------------------------------------------------------ resumo e versão compacta
-
-    private fun summarize(glosses: List<Gloss>): List<PosSummary> {
-        val order = LinkedHashMap<String?, LinkedHashMap<String, Gloss>>()
-        for (g in glosses) {
-            val key = fold(headWords(g.text).joinToString(" "))
-            if (key.isEmpty()) continue
-            order.getOrPut(g.pos) { LinkedHashMap() }.putIfAbsent(key, g)
-        }
-        return order.map { (pos, m) -> PosSummary(pos, m.values.take(MAX_SUMMARY)) }
-    }
+    // ------------------------------------------------------------------ versão compacta
 
     /** Tira do texto o que está marcado como exemplo; o que sobra fica separado de forma limpa. */
     private fun compact(rt: RichText, glosses: List<Gloss>, examples: List<IntRange>): EntryView {
@@ -239,48 +224,4 @@ object EntryAnalyzer {
         val cleaned = RichText(sb.toString(), spans)
         return EntryView(cleaned, g)
     }
-
-    // ------------------------------------------------------------------ palavras e comparação
-
-    private val articles = setOf("o", "a", "os", "as", "um", "uma", "de", "da", "do", "das", "dos", "em", "no", "na", "que", "se", "ao", "à", "por", "para", "com", "e", "ou")
-
-    /** Palavras do texto sem o que está entre parênteses nem artigos e preposições soltos. */
-    internal fun headWords(g: String): List<String> =
-        g.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ").split(Regex("""[^\p{L}\p{N}-]+""")).map { it.trim('-') }.filter { it.length >= 2 && fold(it) !in articles }
-
-    fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-
-    private val endings = listOf(
-        "assemos", "essemos", "issemos", "aremos", "eremos", "iremos", "ariam", "eriam", "iriam", "assem", "essem", "issem",
-        "avam", "iam", "aram", "eram", "iram", "ando", "endo", "indo", "ados", "adas", "idos", "idas", "ado", "ada", "ido", "ida",
-        "ei", "ou", "eu", "iu", "am", "em", "ar", "er", "ir", "as", "es", "os", "a", "e", "o", "s",
-    )
-
-    /** Radical aproximado em português: tira a terminação mais longa (infinitivo, passado, plural, gênero), deixando ao menos 3 letras. */
-    internal fun stem(word: String): String {
-        val w = fold(word)
-        for (suf in endings) if (w.endsWith(suf) && w.length - suf.length >= 3) {
-            val st = w.dropLast(suf.length)
-            // radical curto demais ("mar" de "maré"): só vale a palavra inteira, sem o "s" do plural
-            return if (st.length < 4) w.removeSuffix("s") else st
-        }
-        return w.removeSuffix("s").takeIf { w.length > 3 } ?: w
-    }
-
-    /**
-     * Quais [glosses] dizem o mesmo que a tradução [contextual] (a da IA, no contexto da frase)? Compara radicais, então
-     * "respondeu" acerta "responder". Uma tradução com várias palavras vale se todas as palavras de conteúdo dela aparecem
-     * na tradução contextual. Sem correspondência segura a lista é vazia: melhor não destacar nada do que destacar errado.
-     */
-    fun matching(glosses: List<Gloss>, contextual: String?): List<Gloss> {
-        if (contextual.isNullOrBlank()) return emptyList()
-        val ctx = headWords(contextual).map { stem(it) }.toSet()
-        if (ctx.isEmpty()) return emptyList()
-        return glosses.filter { g ->
-            val words = headWords(g.text)
-            words.isNotEmpty() && words.all { stem(it) in ctx }
-        }
-    }
-
-    const val MAX_SUMMARY = 5
 }
