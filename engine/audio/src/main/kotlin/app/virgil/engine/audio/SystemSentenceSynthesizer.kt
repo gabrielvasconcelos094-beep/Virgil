@@ -48,7 +48,11 @@ class SystemSentenceSynthesizer(
         })
     }
 
-    override suspend fun synthesize(text: String): Pcm {
+    /**
+     * Espera o mecanismo iniciar, fixa a voz (a escolhida ou a automática, com desempate estável) e devolve o nome dela.
+     * Chamada antes de montar a chave de retomada: um capítulo retomado com outra voz teria duas vozes no mesmo arquivo.
+     */
+    suspend fun prepare(): String {
         check(ready.await()) { "O mecanismo de voz do Android não iniciou neste aparelho." }
         if (!configured) {
             val voice = AndroidSpeechEngine.pickVoice(tts.voices.orEmpty(), language, voiceId)
@@ -56,6 +60,11 @@ class SystemSentenceSynthesizer(
             tts.setSpeechRate(rate.coerceIn(0.5f, 2f))
             configured = true
         }
+        return usedVoice
+    }
+
+    override suspend fun synthesize(text: String): Pcm {
+        prepare()
         val id = UUID.randomUUID().toString()
         val out = File(cache, "$id.wav")
         val done = CompletableDeferred<Boolean>().also { pending[id] = it }

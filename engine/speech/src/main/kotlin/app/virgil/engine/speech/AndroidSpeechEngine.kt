@@ -116,6 +116,8 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         if (_ready.value) action() else pending = action
     }
 
+    override fun resolvedVoice(language: Language, voiceId: String?): String? = if (_ready.value) bestVoice(language, voiceId)?.name else null
+
     override fun stop() { synchronized(lock) { queue.clear(); inFlight.clear() }; tts.stop(); _speaking.value = null }
     override fun shutdown() { tts.shutdown() }
 
@@ -146,8 +148,10 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             val target = locale(language)
             val list = all.filter { v -> v.locale.language == target.language && (target.country.isEmpty() || v.locale.country == target.country) }
             voiceId?.let { id -> list.firstOrNull { it.name == id }?.let { return it } }
+            // Desempate por nome: a ordem do conjunto de vozes do sistema não é estável, e a "automática" não pode mudar de voz sozinha.
             return list.filter { !it.isNetworkConnectionRequired && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-                .maxByOrNull { it.quality - it.latency / 100 }
+                .sortedWith(compareByDescending<Voice> { it.quality - it.latency / 100 }.thenBy { it.name })
+                .firstOrNull()
         }
 
         /** Variante de cada idioma do Virgil (britânico para o inglês, Espanha para o espanhol). */

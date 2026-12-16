@@ -33,6 +33,11 @@ class ChapterAudioGenerator(
     private val sentencePauseMs: Int = 380,
     private val paragraphPauseMs: Int = 800,
     private val checkpointEvery: Int = 5,
+    /**
+     * Juntar frases consecutivas do mesmo parágrafo numa só síntese, até este total de caracteres (0 = uma frase por vez).
+     * Medido no MMS francês: sintetizada sozinha, uma frase pode soar como outra voz; com as vizinhas ela volta à voz das demais.
+     */
+    private val groupMaxChars: Int = 0,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -52,21 +57,28 @@ class ChapterAudioGenerator(
         var done = saved?.unitsDone ?: 0
         try {
             onProgress(done, units.size)
+            var lastCheckpoint = done
             while (done < units.size) {
                 currentCoroutineContext().ensureActive()
-                val u = units[done]
-                val pcm = synthesizer.synthesize(u.text)
+                val group = groupAt(units, done)
+                val pcm = synthesizer.synthesize(group.joinToString(" ") { it.text })
                 val w = writer ?: WavWriter.create(part, pcm.sampleRate).also { writer = it }
                 check(pcm.sampleRate == w.sampleRate) { "A voz mudou de taxa de amostragem no meio do capítulo." }
-                val from = w.durationMs
-                w.write(pcm.samples)
-                cues += AudioCue(u.blockIndex, u.start, u.end, from, w.durationMs)
-                if (pcm.samples.isNotEmpty() || u.endsBlock) w.writeSilence(if (u.endsBlock) paragraphPauseMs else sentencePauseMs)
-                done++
+                val ranges = if (group.size == 1) listOf(0 until pcm.samples.size)
+                    else PcmSplit.boundaries(pcm.samples, pcm.sampleRate, group.map { it.text.length.coerceAtLeast(1) })
+                group.forEachIndexed { k, u ->
+                    val r = ranges[k]
+                    val from = w.durationMs
+                    w.write(if (group.size == 1) pcm.samples else pcm.samples.copyOfRange(r.first, r.last + 1))
+                    cues += AudioCue(u.blockIndex, u.start, u.end, from, w.durationMs)
+                    if (pcm.samples.isNotEmpty() || u.endsBlock) w.writeSilence(if (u.endsBlock) paragraphPauseMs else sentencePauseMs)
+                }
+                done += group.size
                 onProgress(done, units.size)
-                if (done % checkpointEvery == 0 && done < units.size) {
+                if (done - lastCheckpoint >= checkpointEvery && done < units.size) {
                     w.sync()
                     state.writeText(json.encodeToString(Checkpoint(chapterKey, done, w.bytesWritten, w.sampleRate, cues)))
+                    lastCheckpoint = done
                 }
             }
             val w = checkNotNull(writer) { "Nenhum trecho gerou áudio." }
@@ -83,6 +95,22 @@ class ChapterAudioGenerator(
             runCatching { writer?.close() }
             throw t
         }
+    }
+
+    /** Próximas frases a sintetizar juntas: mesmas regras de parágrafo, no máximo [groupMaxChars] caracteres. */
+    private fun groupAt(units: List<SpeechUnit>, from: Int): List<SpeechUnit> {
+        if (groupMaxChars <= 0) return listOf(units[from])
+        val out = ArrayList<SpeechUnit>()
+        var chars = 0
+        var i = from
+        while (i < units.size) {
+            val u = units[i]
+            if (out.isNotEmpty() && (u.blockIndex != out.first().blockIndex || chars + 1 + u.text.length > groupMaxChars)) break
+            out += u; chars += u.text.length + 1
+            if (u.endsBlock) break
+            i++
+        }
+        return out
     }
 
     /** Apaga o parcial de uma geração abandonada. */

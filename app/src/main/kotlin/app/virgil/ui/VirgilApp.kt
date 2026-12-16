@@ -244,7 +244,10 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             }
             composable<SpeechDest> {
                 SafeArea(includeBottom = true) {
-                    app.virgil.feature.settings.SpeechSettingsRoute(container.preferences, container.speech, onBack = { container.speech.stop(); nav.popBackStack() })
+                    app.virgil.feature.settings.SpeechSettingsRoute(
+                        container.preferences, container.speech, onBack = { container.speech.stop(); container.audioPlayer.stop(); nav.popBackStack() },
+                        voices = container.voices, samples = container.voiceSamples, player = container.audioPlayer, onOpenModels = { nav.navigate(TranslationDest) },
+                    )
                 }
             }
             composable<DictionaryDest> {

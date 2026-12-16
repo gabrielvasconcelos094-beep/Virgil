@@ -56,6 +56,7 @@ class PreferencesStore(context: Context) {
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
         val speechVoices = stringPreferencesKey("speech_voices")
+        val speechNeural = stringPreferencesKey("speech_neural")
         val readingMode = stringPreferencesKey("reading_mode")
         val translationStyle = stringPreferencesKey("translation_style")
         val autoTranslateUnits = booleanPreferencesKey("auto_translate_units")
@@ -90,6 +91,7 @@ class PreferencesStore(context: Context) {
                     showIpa = p[K.speechIpa] ?: d.speech.showIpa,
                     rate = p[K.speechRate] ?: d.speech.rate,
                     voices = decodeVoices(p[K.speechVoices]),
+                    neural = p[K.speechNeural].orEmpty().split(',').filter { it.isNotBlank() }.toSet(),
                 ),
                 readingMode = p[K.readingMode].let { if (it == "Paragraph") "Sentence" else it }.toEnum(d.readingMode),
                 translationStyle = p[K.translationStyle].toEnum(d.translationStyle),
@@ -118,6 +120,11 @@ class PreferencesStore(context: Context) {
     suspend fun setBatchOnlyWhileCharging(v: Boolean) = store.edit { it[K.batchCharging] = v }
     suspend fun setBatchMinBattery(v: Int) = store.edit { it[K.batchMinBattery] = v.coerceIn(5, 80) }
     suspend fun setWordSource(value: app.virgil.core.model.WordTranslationSource) = store.edit { it[K.wordSource] = value.name }
+    suspend fun setNeuralVoice(iso: String, on: Boolean) = store.edit {
+        val cur = it[K.speechNeural].orEmpty().split(',').filter { c -> c.isNotBlank() }.toMutableSet()
+        if (on) cur += iso else cur -= iso
+        it[K.speechNeural] = cur.sorted().joinToString(",")
+    }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }
 

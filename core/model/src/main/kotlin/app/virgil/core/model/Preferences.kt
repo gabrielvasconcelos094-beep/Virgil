@@ -97,6 +97,8 @@ data class SpeechPreferences(
     val showIpa: Boolean = true,
     val rate: Float = 0.9f,
     val voices: Map<String, String> = emptyMap(),
+    /** Idiomas (iso639) em que a voz neural é a escolhida para o áudio de capítulo; nos demais vale a voz do sistema. */
+    val neural: Set<String> = emptySet(),
 )
 
 /**

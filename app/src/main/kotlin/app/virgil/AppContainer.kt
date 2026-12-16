@@ -86,6 +86,10 @@ class AppContainer(context: Context) {
             followGate = app.virgil.engine.translation.BatchGate(conditionSource, batchSettings, appActive, sheddable = true),
             db = database,
         ) }
+    /** Amostras das vozes neurais (a mesma frase para todas), guardadas no cache do app. */
+    val voiceSamples by lazy {
+        app.virgil.engine.audio.VoiceSamples(java.io.File(appContext.cacheDir, "voice-samples"), { voices.isInstalled(it) }, { voices.synthesizer(it) })
+    }
     val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }
     /** Escopo de longa duração para tarefas do app (agendamento de análises). */

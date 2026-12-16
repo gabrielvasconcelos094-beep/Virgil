@@ -148,6 +148,40 @@ class TtsCoreTest {
         // ou terminou antes do cancelamento, ou deixou o parcial legível: nunca um arquivo final corrompido
         if (!out.exists()) assertThat(File(out.path + ".part").let { !it.exists() || Wav.info(it).sampleRate == 16_000 }).isTrue()
     }
+
+    @Test fun `agrupar frases sintetiza o paragrafo junto, respeita o limite e a fronteira de bloco, e mantem as marcas por frase`() = runBlocking {
+        val units = SpeechChunker(Language.FR).units(blocks)
+        val synth = ToneSynth()
+        val r = ChapterAudioGenerator(synth, groupMaxChars = 200).generate(units, File(tmp.root, "g.wav"), "g")
+        // o bloco 1 (3 frases, < 200 caracteres) vai numa só chamada; títulos de blocos diferentes nunca se misturam
+        assertThat(synth.spoken).hasSize(3)
+        assertThat(synth.spoken[1]).isEqualTo(units.filter { it.blockIndex == 1 }.joinToString(" ") { it.text })
+        assertThat(r.timeline.cues).hasSize(units.size)                                   // uma marca por frase
+        assertThat(r.timeline.cues.map { it.block }).containsExactlyElementsIn(units.map { it.blockIndex }).inOrder()
+        r.timeline.cues.zipWithNext().forEach { (a, b) -> assertThat(b.fromMs).isAtLeast(a.toMs) }   // sem sobreposição
+        assertThat(r.timeline.cues.last().toMs).isAtMost(r.timeline.durationMs)
+        // limite de caracteres: com 60, o bloco 1 não cabe numa chamada só
+        val small = ToneSynth()
+        ChapterAudioGenerator(small, groupMaxChars = 60).generate(units, File(tmp.root, "g2.wav"), "g2")
+        assertThat(small.spoken.all { it.length <= 60 }).isTrue()
+        assertThat(small.spoken.size).isGreaterThan(3)
+    }
+
+    @Test fun `corte por frase procura o vale de energia perto da posicao proporcional`() {
+        val rate = 16_000
+        // 3 s de "fala" (amplitude alta), com um silêncio de 80 ms em 1,3 s; pesos 40/60 colocam o ponto ideal em 1,2 s
+        val x = ShortArray(rate * 3) { 8000 }
+        for (k in (rate * 13 / 10) until (rate * 13 / 10 + rate * 80 / 1000)) x[k] = 0
+        val r = PcmSplit.boundaries(x, rate, listOf(40, 60))
+        assertThat(r).hasSize(2)
+        assertThat(r[0].last + 1).isAtLeast(rate * 13 / 10)
+        assertThat(r[0].last + 1).isAtMost(rate * 13 / 10 + rate * 80 / 1000)           // caiu dentro do silêncio, não no ponto ideal
+        assertThat(r[1].first).isEqualTo(r[0].last + 1)
+        assertThat(r[1].last + 1).isEqualTo(x.size)
+        // sem vale nenhum: usa a posição proporcional
+        val flat = PcmSplit.boundaries(ShortArray(rate * 3) { 5000 }, rate, listOf(1, 1, 1))
+        assertThat(flat.map { it.last - it.first + 1 }.sum()).isEqualTo(rate * 3)
+    }
 }
 
 class VoiceCatalogTest {

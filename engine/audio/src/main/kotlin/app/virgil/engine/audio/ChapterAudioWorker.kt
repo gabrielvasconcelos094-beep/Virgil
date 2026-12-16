@@ -25,6 +25,7 @@ import app.virgil.engine.tts.SpeechChunker
 import app.virgil.engine.tts.VoiceCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -58,7 +59,12 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
         val voiceId: String
         val override = synthesizerOverride
         if (override != null) { synth = override(ctx, engine, language); voiceId = "teste-${engine.id}" } else when (engine) {
-            AudioEngine.System -> { synth = SystemSentenceSynthesizer(ctx, language); voiceId = "system" }
+            AudioEngine.System -> {
+                // a voz escolhida pelo leitor para o idioma (ou a automática); o nome real entra na chave de retomada
+                val chosen = runCatching { app.virgil.core.datastore.PreferencesStore(ctx).preferences.first().speech.voices[language.iso639] }.getOrNull()
+                val s = SystemSentenceSynthesizer(ctx, language, voiceId = chosen)
+                synth = s; voiceId = runCatching { s.prepare() }.getOrElse { return@withContext fail(it.message ?: "A voz do sistema não iniciou.") }
+            }
             AudioEngine.Neural -> {
                 val m = VoiceCatalog.forLanguage(language) ?: return@withContext fail("Não existe voz neural para ${language.displayNamePt}. Use a voz do sistema.")
                 synth = voices.synthesizer(language) ?: return@withContext fail("Baixe a voz neural de ${language.displayNamePt} antes de gerar o áudio.")
@@ -68,9 +74,11 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
         val out = store.fileFor(bookId, chapterIndex, engine)
         runCatching { setForeground(foregroundInfo(book.title, title, 0, units.size)) }
         try {
-            val key = "$bookId:$chapterIndex:${engine.id}:$voiceId:${chapter.charCount}"
+            // o agrupamento de frases (neural) muda o áudio: faz parte da chave para nunca retomar um parcial feito de outro jeito
+            val grouping = if (engine == AudioEngine.Neural) NEURAL_GROUP_CHARS else 0
+            val key = "$bookId:$chapterIndex:${engine.id}:$voiceId:${chapter.charCount}:g$grouping"
             val result = synth.use {
-                ChapterAudioGenerator(it).generate(units, out, key) { done, total ->
+                ChapterAudioGenerator(it, groupMaxChars = grouping).generate(units, out, key) { done, total ->
                     if (done % 4 == 0 || done == total) {
                         setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
                         if (done % 8 == 0) runCatching { setForegroundAsync(foregroundInfo(book.title, title, done, total)) }
@@ -107,6 +115,12 @@ class ChapterAudioWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 
     companion object {
+        /**
+         * Frases do mesmo parágrafo sintetizadas juntas, até este tamanho, no modelo neural. Medido no MMS francês (x86, modelo de
+         * verificação de locutor): a frase isolada pode soar como outra voz; com as vizinhas, volta à voz das demais.
+         * Não medido em aparelho, nem a taxa de erro de palavras com trechos desse tamanho.
+         */
+        const val NEURAL_GROUP_CHARS = 300
         private const val CHANNEL = "chapter_audio"
         private const val NOTIFICATION_BASE = 4200
         const val KEY_BOOK = "book"

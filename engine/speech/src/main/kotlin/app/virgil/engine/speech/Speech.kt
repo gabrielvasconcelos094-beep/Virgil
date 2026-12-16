@@ -48,6 +48,9 @@ interface SpeechEngine {
         items.firstOrNull()?.let { speak(it.text, language, rate, voiceId, it.id) }
     }
 
+    /** Nome da voz que [speak] usaria agora para [language] e [voiceId] (a escolhida ou a automática); nulo se não souber. */
+    fun resolvedVoice(language: Language, voiceId: String? = null): String? = null
+
     fun stop()
     fun shutdown()
 }
