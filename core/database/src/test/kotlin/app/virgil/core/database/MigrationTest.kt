@@ -187,4 +187,29 @@ class MigrationTest {
         assertThat(room.pretranslation().job(1, 0)).isNull()
         room.close()
     }
+
+    @Test fun `v6 para v7 mantem as tarefas e acrescenta to_block (nulo = ate o fim do capitulo)`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v6.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/6.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL("INSERT INTO pretranslation_jobs (book_id, chapter_index, language, from_block, state, manual_pause, total_items, done_items, error_items, created_at, updated_at, inference_ms, inferred_items, thermal_pauses, battery_pauses, peak_thermal, battery_start, battery_end, peak_rss_kb) VALUES (7, 3, 'en-GB', 2, 'Finished', 0, 40, 40, 0, 1, 1, 100, 10, 0, 0, 0, -1, -1, 0)")
+            db.version = 6
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        val j = room.pretranslation().job(7, 3)!!
+        assertThat(j.fromBlock).isEqualTo(2)
+        assertThat(j.state).isEqualTo("Finished")
+        assertThat(j.doneItems).isEqualTo(40)
+        assertThat(j.toBlock).isNull()
+        room.close()
+    }
 }

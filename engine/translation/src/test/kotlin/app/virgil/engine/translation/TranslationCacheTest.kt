@@ -54,6 +54,29 @@ class TranslationCacheTest {
         assertThat(db.translationCache().observeSize().first()).isEqualTo(3)
     }
 
+    @Test fun `apagar por chave leva a fila junto, inclusive o que estava fixado, e poupa o resto`() = runBlocking {
+        val cache = TranslationCache(db, clock = { 1L }, flushEvery = 50)
+        cache.store(entry(1, pinned = true, book = 4), deferred = false)
+        cache.store(entry(2, book = 4), deferred = true)          // ainda na fila
+        cache.store(entry(3, book = 5), deferred = true)
+        assertThat(cache.forget(listOf("k1", "k2", "k9"))).isEqualTo(2)
+        assertThat(cache.find("k1")).isNull()
+        assertThat(cache.find("k2")).isNull()
+        assertThat(cache.find("k3")).isEqualTo("r3")
+        assertThat(cache.pendingCount()).isEqualTo(0)             // nada da fila é regravado depois
+    }
+
+    @Test fun `apagar o livro tira so as traducoes dele`() = runBlocking {
+        val cache = TranslationCache(db, clock = { 1L }, flushEvery = 50)
+        cache.store(entry(1, pinned = true, book = 4), deferred = false)
+        cache.store(entry(2, book = 4), deferred = true)
+        cache.store(entry(3, book = 5), deferred = false)
+        cache.store(entry(4, book = null), deferred = false)
+        assertThat(cache.forgetBook(4)).isEqualTo(2)
+        assertThat(db.translationCache().observeSize().first()).isEqualTo(2)
+        assertThat(cache.find("k3")).isEqualTo("r3")
+    }
+
     @Test fun `esvaziar a fila grava o que sobrou`() = runBlocking {
         val cache = TranslationCache(db, clock = { 1L }, flushEvery = 50)
         cache.store(entry(1), deferred = true)

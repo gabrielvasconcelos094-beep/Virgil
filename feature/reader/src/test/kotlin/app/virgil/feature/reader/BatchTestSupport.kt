@@ -62,6 +62,8 @@ class FakeTranslator : Translator {
     override fun cancelBackground() { cancels.incrementAndGet(); interrupt.complete(Unit) }
 
     override suspend fun cached(requests: List<TranslationRequest>): List<Boolean> = requests.map { key(it) in cache }
+    override suspend fun forget(requests: List<TranslationRequest>): Int = requests.count { cache.remove(key(it)) }
+    override suspend fun forgetBook(bookId: Long): Int { val n = cache.size; cache.clear(); return n }
 
     override fun translate(request: TranslationRequest) = flow {
         val k = key(request)

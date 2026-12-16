@@ -179,7 +179,11 @@ interface TranslationCacheDao {
     suspend fun unpinnedCount(): Int
 
     @Query("DELETE FROM translation_cache WHERE book_id = :bookId")
-    suspend fun deleteForBook(bookId: Long)
+    suspend fun deleteForBook(bookId: Long): Int
+
+    /** Apaga os resultados das chaves dadas (fixados ou não); devolve quantas linhas saíram. */
+    @Query("DELETE FROM translation_cache WHERE cache_key IN (:keys)")
+    suspend fun deleteKeys(keys: List<String>): Int
 
     @Query("DELETE FROM translation_cache")
     suspend fun clear()

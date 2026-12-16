@@ -37,6 +37,13 @@ interface PretranslationDao {
     @Query("DELETE FROM pretranslation_errors WHERE job_id = :jobId")
     suspend fun clearErrors(jobId: Long)
 
+    /** Esquece o pedido de um capítulo (os erros dele saem em cascata). Usado ao apagar traduções: a tela passa a mostrar só o que está no cache. */
+    @Query("DELETE FROM pretranslation_jobs WHERE book_id = :bookId AND chapter_index = :chapterIndex")
+    suspend fun deleteForChapter(bookId: Long, chapterIndex: Int)
+
+    @Query("DELETE FROM pretranslation_jobs WHERE book_id = :bookId")
+    suspend fun deleteForBook(bookId: Long)
+
     @Query("DELETE FROM pretranslation_jobs WHERE id = :id")
     suspend fun delete(id: Long)
 }

@@ -334,6 +334,8 @@ data class PretranslationJobEntity(
     val language: String,
     /** Bloco (parágrafo) do capítulo de onde o pedido começou. */
     @ColumnInfo(name = "from_block") val fromBlock: Int,
+    /** Último bloco do pedido (inclusive); nulo = até o fim do capítulo. */
+    @ColumnInfo(name = "to_block") val toBlock: Int? = null,
     /** "Running" | "Paused" | "Finished" | "Cancelled". */
     val state: String,
     /** Motivo da pausa (nome de PauseReason) quando [state] é "Paused". */

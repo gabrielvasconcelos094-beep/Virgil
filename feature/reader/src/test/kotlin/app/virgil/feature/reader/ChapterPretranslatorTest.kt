@@ -158,4 +158,85 @@ class ChapterPretranslatorTest {
         p.start(1, 0, Language.EN_GB, doc); waitDone(p)
         assertThat(t.seen.all { it.background }).isTrue()
     }
+
+    // ------------------------------------------------------------------ cobertura do capítulo, trecho e exclusão
+
+    private fun doc3() = ChapterDoc(
+        0, "T", listOf(
+            Block(BlockType.Heading, 0, "Chapter One"),
+            Block(BlockType.Paragraph, 12, "They talked for a while. It was late."),
+            Block(BlockType.Paragraph, 50, "Nobody came."),
+        ),
+    )
+
+    @Test fun coberturaVemDoCacheParaOCapituloInteiroEMostraSoOQueEstaPronto() = runBlocking {
+        val t = FakeTranslator(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        val d = doc3()
+        val vazia = p.computeCoverage(1, 0, Language.EN_GB, d)
+        assertThat(vazia.blocks.map { it.blockIndex }).containsExactly(0, 1, 2).inOrder()
+        assertThat(vazia.anyDone).isFalse()
+        assertThat(vazia.blocks.map { it.weight }).containsExactly(11, 37, 12).inOrder()   // proporcional ao texto
+        // só o parágrafo 1 (um trecho): os outros continuam pendentes e o 1 fica completo
+        p.start(1, 0, Language.EN_GB, d, fromBlock = 1, toBlock = 1)
+        waitFor { !p.state.value.running }
+        val c = p.computeCoverage(1, 0, Language.EN_GB, d)
+        assertThat(c.blocks.map { it.complete }).containsExactly(false, true, false).inOrder()
+        assertThat(c.complete).isFalse()
+        assertThat(t.started.none { it.text == "Nobody came." || it.text == "Chapter One" }).isTrue()    // o trecho não passou do pedido
+        // a tarefa do trecho não pode ser confundida com a do capítulo inteiro
+        assertThat(p.state.value.toBlock).isEqualTo(1)
+    }
+
+    @Test fun capituloInteiroFicaCompletoEApagarUmTrechoDeixaSoEleEmFalta() = runBlocking {
+        val t = FakeTranslator(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        val d = doc3()
+        p.start(1, 0, Language.EN_GB, d); waitFor { !p.state.value.running }
+        assertThat(p.computeCoverage(1, 0, Language.EN_GB, d).complete).isTrue()
+        val n = p.forget(1, 0, Language.EN_GB, d, fromBlock = 2, toBlock = 2)
+        assertThat(n).isGreaterThan(0)
+        val c = p.coverage.value!!
+        assertThat(c.blocks.map { it.complete }).containsExactly(true, true, false).inOrder()
+        assertThat(p.state.value.finished).isFalse()                         // nada de "concluído" falso depois de apagar
+        // apagar o capítulo todo
+        p.forget(1, 0, Language.EN_GB, d)
+        assertThat(p.coverage.value!!.anyDone).isFalse()
+        assertThat(t.cache).isEmpty()
+    }
+
+    @Test fun apagarParaATarefaEmAndamentoEDepoisNadaVoltaASerGravado() = runBlocking {
+        val t = FakeTranslator(); t.slow = setOf("They talked for a while.")
+        val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        val d = doc3()
+        p.start(1, 0, Language.EN_GB, d)
+        waitFor { t.started.any { it.text == "They talked for a while." } }          // parado no meio do parágrafo 1
+        p.forget(1, 0, Language.EN_GB, d)
+        assertThat(p.state.value.running).isFalse()
+        t.unblock(); Thread.sleep(200)
+        assertThat(t.cache).isEmpty()
+        assertThat(p.coverage.value!!.anyDone).isFalse()
+    }
+
+    @Test fun apagarOLivroEsvaziaOCacheDoLivroEOEstadoDaTarefa() = runBlocking {
+        val t = FakeTranslator(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        val d = doc3()
+        p.start(1, 0, Language.EN_GB, d); waitFor { !p.state.value.running }
+        assertThat(t.cache).isNotEmpty()
+        p.forgetBook(1)
+        assertThat(t.cache).isEmpty()
+        assertThat(p.state.value.phase).isEqualTo(JobPhase.Idle)
+        assertThat(p.coverage.value).isNull()
+    }
+
+    @Test fun depoisDeApagarAJanelaNaoRetraduzOMesmoPontoSozinha() = runBlocking {
+        val t = FakeTranslator(); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
+        val d = doc3()
+        p.follow(1, 0, Language.EN_GB, d, block = 1, paused = false, ahead = 1)
+        waitFor { t.cache.isNotEmpty() }; Thread.sleep(150)
+        p.forget(1, 0, Language.EN_GB, d)
+        p.follow(1, 0, Language.EN_GB, d, block = 1, paused = false, ahead = 1)      // a tela repete a chamada a cada poucos segundos
+        Thread.sleep(200)
+        assertThat(t.cache).isEmpty()
+        p.follow(1, 0, Language.EN_GB, d, block = 2, paused = false, ahead = 0)      // o leitor avançou: volta a traduzir à frente
+        waitFor { t.cache.isNotEmpty() }
+    }
 }

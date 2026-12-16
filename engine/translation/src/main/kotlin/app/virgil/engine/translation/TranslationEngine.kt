@@ -78,6 +78,13 @@ interface Translator {
      * encontrado fixado. Motores sem cache respondem "não".
      */
     suspend fun cached(requests: List<TranslationRequest>): List<Boolean> = requests.map { false }
+    /**
+     * Apaga do cache os resultados destes pedidos (o leitor quer refazer ou liberar a tradução de um trecho/capítulo).
+     * Só mexe no cache de traduções: nada do livro, do progresso, das marcas ou do vocabulário. Devolve quantos saíram.
+     */
+    suspend fun forget(requests: List<TranslationRequest>): Int = 0
+    /** Apaga todas as traduções guardadas para [bookId]. */
+    suspend fun forgetBook(bookId: Long): Int = 0
 }
 
 /**
@@ -128,6 +135,14 @@ class LocalTranslationEngine(
         val found = withContext(Dispatchers.IO) { cache.existing(keys, pinBook) }
         return keys.map { it in found }
     }
+
+    override suspend fun forget(requests: List<TranslationRequest>): Int {
+        val spec = models.installed.value ?: return 0
+        val keys = requests.map { cacheKey(spec, it) }.distinct()
+        return withContext(Dispatchers.IO) { cache.forget(keys) }
+    }
+
+    override suspend fun forgetBook(bookId: Long): Int = withContext(Dispatchers.IO) { cache.forgetBook(bookId) }
 
     override fun cancelBackground() {
         // Não mexe em `generation`: quem espera na fila e é do leitor continua valendo.

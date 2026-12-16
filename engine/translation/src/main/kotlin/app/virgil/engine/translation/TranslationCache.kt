@@ -77,6 +77,19 @@ internal class TranslationCache(
         return found
     }
 
+    /** Apaga os resultados de [keys]. A fila vai ao disco antes, para nada ser regravado depois. Devolve quantos saíram. */
+    suspend fun forget(keys: List<String>): Int {
+        flush()
+        val dao = db.translationCache()
+        return keys.chunked(500).sumOf { dao.deleteKeys(it) }
+    }
+
+    /** Apaga tudo o que foi traduzido para [bookId] (fixado ou não). */
+    suspend fun forgetBook(bookId: Long): Int {
+        flush()
+        return db.translationCache().deleteForBook(bookId)
+    }
+
     /** Itens ainda na fila (para teste e diagnóstico). */
     suspend fun pendingCount(): Int = mutex.withLock { pending.size }
 
