@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -43,7 +44,8 @@ fun BarChart(
     height: Int = 96,
 ) {
     var selected by remember(values) { mutableStateOf<Int?>(null) }
-    val bar = Virgil.colors.primary
+    val bar = Virgil.colors.primary.copy(alpha = 0.6f)   // os dias passados ficam mais claros: o último (hoje) é o de cor cheia
+    val today = Virgil.colors.primary
     val selectedBar = Virgil.colors.accent
     val baseline = Virgil.colors.divider
     val max = (values.maxOrNull() ?: 0f).coerceAtLeast(1e-6f)
@@ -84,13 +86,17 @@ fun BarChart(
                             ),
                         )
                     }
-                    drawPath(path, if (selected == i) selectedBar else bar)
+                    drawPath(path, if (selected == i) selectedBar else if (i == values.lastIndex) today else bar)
                 }
             }
             drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(labels.firstOrNull().orEmpty(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary, modifier = Modifier.weight(1f))
+            // o maior valor do período dá a escala que as barras não mostram
+            if (values.any { it > 0f }) {
+                Text("pico: ${format(values.max())}", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary, textAlign = TextAlign.Center)
+            }
             Text(labels.lastOrNull().orEmpty(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
     }

@@ -149,16 +149,16 @@ fun VocabularyScreen(
         }
         item {
             app.virgil.core.designsystem.component.ChipRow(Modifier.padding(top = Spacing.xs)) {
-                QuietChip("Todos", f.language == null) { onFilter(f.copy(language = null)) }
+                QuietChip("Todos", f.language == null, compact = true) { onFilter(f.copy(language = null)) }
                 Language.Learnable.forEach { l ->
-                    QuietChip(l.displayNamePt.substringBefore(" ("), f.language == l) { onFilter(f.copy(language = if (f.language == l) null else l)) }
+                    QuietChip(l.iso639.uppercase(), f.language == l, compact = true) { onFilter(f.copy(language = if (f.language == l) null else l)) }
                 }
             }
             app.virgil.core.designsystem.component.ChipRow {
                 listOf(LearningState.New, LearningState.Learning, LearningState.Known).forEach { s ->
-                    QuietChip(s.labelPt, f.state == s) { onFilter(f.copy(state = if (f.state == s) null else s)) }
+                    QuietChip(s.labelPt, f.state == s, compact = true) { onFilter(f.copy(state = if (f.state == s) null else s)) }
                 }
-                QuietChip("Últimos 7 dias", f.since != null) {
+                QuietChip("7 dias", f.since != null, compact = true) {
                     onFilter(f.copy(since = if (f.since == null) System.currentTimeMillis() - 7L * 86_400_000 else null))
                 }
             }

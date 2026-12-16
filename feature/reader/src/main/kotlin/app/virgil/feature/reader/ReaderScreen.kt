@@ -380,13 +380,21 @@ private fun ReaderScreen(
             }
         }
 
-        // Linha de progresso discreta, sempre visível no rodapé.
+        // Linha de progresso discreta, sempre visível no rodapé. O texto rola por baixo: uma névoa na cor do papel apaga as linhas
+        // que chegam ao número, em vez de deixá-las atravessar os algarismos.
         if (!paged && !state.controlsVisible && state.lookup == null && doc != null && !showBar) {
-            Text(
-                "${(state.progress * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary.copy(alpha = 0.7f),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 6.dp),
-            )
+            val paper = Virgil.colors.background
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(30.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(paper.copy(alpha = 0f), paper.copy(alpha = 0.96f), paper))),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Text(
+                    "${(state.progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
         }
 
         // Dica de primeiro uso: some de vez com "Entendi" ou no primeiro toque numa palavra (o gesto já foi aprendido).

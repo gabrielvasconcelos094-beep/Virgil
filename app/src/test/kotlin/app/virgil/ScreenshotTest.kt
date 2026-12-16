@@ -102,6 +102,9 @@ class ScreenshotTest {
 
     @Test fun vocabulario() = shot("vocabulario") { VocabularyScreen(VocabularyUiState(loading = false, entries = words), {}, {}, {}) }
 
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun vocabulario360() = shot("vocabulario-360dp", listOf(false, true)) { VocabularyScreen(VocabularyUiState(loading = false, entries = words), {}, {}, {}) }
+
     @Test fun configuracoes() = shot("configuracoes") {
         run {
             SettingsScreen(
@@ -203,11 +206,16 @@ class ScreenshotTest {
         }
     }
 
-    @Test fun progresso() {
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun progresso360() = progressoShot("progresso-360dp")
+
+    @Test fun progresso() = progressoShot("progresso")
+
+    private fun progressoShot(name: String) {
         val minutes = listOf(0f, 22f, 35f, 0f, 18f, 41f, 27f, 0f, 12f, 30f, 45f, 25f, 0f, 33f)
         val reviews = listOf(0f, 10f, 14f, 0f, 8f, 20f, 12f, 0f, 6f, 15f, 18f, 9f, 0f, 11f)
         val labels = (9..22).map { if (it == 22) "hoje" else "$it/11" }
-        shot("progresso") {
+        shot(name) {
             app.virgil.feature.progress.ProgressScreen(
                 app.virgil.core.data.ProgressSummary(
                     books = 6, finished = 1, readingMs = 288L * 60_000, lookups = 214, vocabulary = 163, reviews = 412,
