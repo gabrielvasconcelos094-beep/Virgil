@@ -77,6 +77,8 @@ internal fun LookupCard(
     mark: MarkKind? = null,
     onMark: (MarkKind) -> Unit = {},
     onKnown: () -> Unit = {},
+    /** Mostra as opções de marcar (para quem não usa os dois toques rápidos). Nulo = sem o botão. */
+    onShowMarking: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val isTerm = l.selection.kind == SelectionKind.Word || l.selection.kind == SelectionKind.Expression
@@ -131,10 +133,11 @@ internal fun LookupCard(
                     )
                 }
             }
-            if (l.selection.kind == SelectionKind.Word && l.saved) {
-                // edição rápida da marca: o que a palavra tem de difícil para quem lê
+            if (l.selection.kind == SelectionKind.Word && (l.saved || l.marking)) {
+                // o que a palavra tem de difícil para quem lê: só grava com a sua escolha
+                Text("O que você quer marcar?", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary, modifier = Modifier.padding(top = Spacing.sm))
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = Spacing.sm, end = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = Spacing.xs, end = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     MarkKind.entries.forEach { k -> QuietChip(k.labelPt, mark == k, compact = true) { onMark(k) } }
                 }
             }
@@ -149,6 +152,9 @@ internal fun LookupCard(
                     } else {
                         PrimaryButton("Salvar no vocabulário", onClick = onSave, icon = Icons.Outlined.BookmarkAdd, compact = true)
                     }
+                }
+                if (onShowMarking != null && l.selection.kind == SelectionKind.Word && !l.saved && !l.marking) {
+                    QuietChip("Marcar", false, compact = true, onClick = onShowMarking)
                 }
                 if (speech != null) {
                     TonalButton(if (speech.playing) "Parar" else "Ouvir", onClick = speech.onPlay, icon = if (speech.playing) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp, compact = true)

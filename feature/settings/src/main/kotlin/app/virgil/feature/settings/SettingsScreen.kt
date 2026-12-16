@@ -208,7 +208,7 @@ fun SettingsScreen(
 
         Divider()
         SectionLabel("Ao tocar em uma palavra")
-        Text("Vale na Rolagem e na Página. Nada é marcado sem você escolher: a marca só vem da caixa de marcação.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+        Text("Vale na Rolagem e na Página. Nada é marcado sem você escolher: a marca só vem das opções de marcar do cartão.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
         app.virgil.core.model.WordTapMode.entries.forEach { m ->
             Row(
                 Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onWordTapMode(m) }.padding(start = Spacing.screen - 12.dp, end = Spacing.screen),

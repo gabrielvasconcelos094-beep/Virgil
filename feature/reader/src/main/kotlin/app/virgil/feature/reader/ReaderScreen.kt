@@ -286,7 +286,7 @@ private fun ReaderScreen(
     // Barra de tradução do capítulo: só aparece quando há algo traduzido (ou uma tradução em andamento) neste capítulo.
     val coverage = pretranslator?.coverage?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
     val jobNow = pretranslator?.state?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
-    val overlay = state.lookup?.view?.takeIf { it != LookupView.Note }      // Card ou Box: ocupa o rodapé; a nota no texto não
+    val overlay = state.lookup?.let { true }      // o cartão da consulta ocupa o rodapé
     val showBar = state.doc != null && overlay == null && (coverage?.anyDone == true || jobNow?.running == true)
     var controlsHeight by remember { mutableIntStateOf(0) }
 
@@ -315,7 +315,7 @@ private fun ReaderScreen(
         val sel = state.lookup?.selection ?: return@LaunchedEffect
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == sel.blockIndex + 1 } ?: return@LaunchedEffect
-        val cardTop = info.viewportEndOffset - with(density) { (if (overlay == LookupView.Box) 190.dp else 300.dp).roundToPx() }
+        val cardTop = info.viewportEndOffset - with(density) { 300.dp.roundToPx() }
         val itemBottom = item.offset + item.size
         if (itemBottom > cardTop) {
             // Rola o suficiente para o fim do parágrafo ficar acima do cartão, sem tirar seu início da tela.
@@ -369,7 +369,7 @@ private fun ReaderScreen(
                 } else ChapterContent(
                     doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
                     selection = state.lookup?.selection, listState = listState,
-                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (overlay == LookupView.Card) 260.dp else if (overlay == LookupView.Box) 170.dp else if (showBar) 64.dp else 24.dp),
+                    contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (overlay != null) 260.dp else if (showBar) 64.dp else 24.dp),
                     gestures = gestures,
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
                     onNextChapter = vm::nextChapter, marks = marks, note = note,
@@ -430,13 +430,10 @@ private fun ReaderScreen(
                     onPlay = vm::speak,
                     onInstallVoice = { openVoiceInstall(context) },
                 )
-                if (l.view == LookupView.Box) WordBox(
-                    l, mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown,
-                    onDetails = vm::openCard, onClose = vm::clearSelection,
-                ) else LookupCard(
+                LookupCard(
                     l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls,
                     onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary,
-                    mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown,
+                    mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown, onShowMarking = vm::showMarking,
                 )
             }
         }

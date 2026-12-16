@@ -68,9 +68,6 @@ sealed interface IpaUi {
     data class Found(val ipa: String, val note: String?) : IpaUi
 }
 
-/** Como a consulta aparece: só a nota no texto, a caixa pequena de marcação ou o cartão completo. */
-enum class LookupView { Note, Box, Card }
-
 data class LookupUi(
     val selection: TextSelection,
     val text: String,
@@ -82,7 +79,8 @@ data class LookupUi(
     val speechId: String = "",
     /** Verbetes dos dicionários importados (vazio = nenhum dicionário ativo ou palavra ausente). */
     val dictionary: List<app.virgil.engine.dictionary.DictionaryHit> = emptyList(),
-    val view: LookupView = LookupView.Card,
+    /** As opções de marcar a palavra estão à mostra no cartão (modo "oferecer", ou dois toques rápidos no modo padrão). */
+    val marking: Boolean = false,
 )
 
 /** Pedido de rolagem: ir ao bloco, com fração dentro dele (restaurar posição, sumário, marcador). */
@@ -347,10 +345,11 @@ class ReaderViewModel(
     /**
      * Toque no texto. Devolve true se havia uma palavra no ponto (o toque é consumido).
      *
-     * Modo "Falar; dois toques marcam": o primeiro toque fala a palavra e mostra a nota de tradução no texto, sem abrir nada; um
-     * segundo toque na mesma palavra em até [DOUBLE_TAP_MS] abre a caixa de marcação. Não há espera pelo segundo toque (o primeiro
-     * age na hora), então a fala não atrasa. Modo "Falar e oferecer a marcação": o primeiro toque já abre a caixa.
-     * Nada é marcado sem uma escolha do leitor.
+     * O toque abre o cartão da palavra, como sempre: tradução no contexto, transcrição fonética e verbetes dos dicionários
+     * importados, com a nota de tradução sobre a palavra no texto, e fala a palavra. O que o modo de toque decide é só a marcação:
+     * em "Falar; dois toques marcam" as opções de marcar aparecem quando a mesma palavra é tocada de novo em até [DOUBLE_TAP_MS]
+     * (o primeiro toque age na hora, sem espera); em "Falar e oferecer a marcação" elas já vêm no primeiro toque.
+     * Nada é marcado sem uma escolha do leitor. Tocar de novo, devagar, na mesma palavra fecha o cartão.
      */
     /** Leitor de tela (exploração por toque) ligado; a tela informa. */
     @Volatile var screenReader = false
@@ -370,27 +369,15 @@ class ReaderViewModel(
         lastTapAt = now
         ping()
         when {
-            same && current!!.view == LookupView.Card -> clearSelection()
-            same && current!!.view == LookupView.Note && mode == app.virgil.core.model.WordTapMode.Pronounce && quick -> setView(LookupView.Box)
-            same -> pronounce(current!!)                                   // de novo, devagar: só repete a fala
-            else -> select(sel, view = if (mode == app.virgil.core.model.WordTapMode.Offer) LookupView.Box else LookupView.Note, autoMark = false)
+            same && !current!!.marking && mode == app.virgil.core.model.WordTapMode.Pronounce && quick -> _state.update { s -> s.copy(lookup = s.lookup?.copy(marking = true)) }
+            same -> clearSelection()
+            else -> select(sel, marking = mode == app.virgil.core.model.WordTapMode.Offer, autoMark = false)
         }
         return true
     }
 
-    private fun setView(v: LookupView) = _state.update { s -> s.copy(lookup = s.lookup?.copy(view = v)) }
-
-    /** "Mais detalhes" da caixa de marcação: abre o cartão completo da mesma palavra. */
-    fun openCard() = setView(LookupView.Card)
-
-    /** Fala a palavra consultada (sempre recomeça; o botão do cartão é que alterna entre falar e parar). */
-    private fun pronounce(l: LookupUi) {
-        val engine = speech ?: return
-        if (prefs.value?.speech?.autoPlay == false) return
-        val language = opened?.language ?: Language.EN_GB
-        val sp = prefs.value?.speech
-        engine.speak(l.text, language, rate = sp?.rate ?: 0.9f, voiceId = sp?.voices?.get(language.iso639), id = l.speechId)
-    }
+    /** Mostra as opções de marcar no cartão aberto (botão "Marcar"). Não grava nada. */
+    fun showMarking() = _state.update { s -> s.copy(lookup = s.lookup?.copy(marking = true)) }
 
     private var dragAnchor: Int? = null
 
@@ -435,7 +422,7 @@ class ReaderViewModel(
 
     private var lastWordSelection: TextSelection? = null
 
-    private fun select(sel: TextSelection, translate: Boolean = true, view: LookupView = LookupView.Card, autoMark: Boolean = true) {
+    private fun select(sel: TextSelection, translate: Boolean = true, marking: Boolean = false, autoMark: Boolean = true) {
         val block = _state.value.doc?.blocks?.getOrNull(sel.blockIndex) ?: return
         if (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) lastWordSelection = sel
         val text = block.text.substring(sel.start, sel.end)
@@ -458,7 +445,7 @@ class ReaderViewModel(
         val wantsIpa = translate && sel.kind == SelectionKind.Word && ipa != null && prefs.value?.speech?.showIpa != false
         _state.update {
             it.copy(
-                lookup = LookupUi(sel, text, context, initial, saved = false, ipa = if (wantsIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId, view = view),
+                lookup = LookupUi(sel, text, context, initial, saved = false, ipa = if (wantsIpa) IpaUi.Loading else IpaUi.Missing, speechId = speechId, marking = marking),
                 controlsVisible = false,
             )
         }
@@ -473,7 +460,7 @@ class ReaderViewModel(
             )
         }
         // 1) áudio imediatamente (independe do modelo de tradução); 2) IPA; 3) tradução quando pronta.
-        if (translate && isTerm && prefs.value?.speech?.autoPlay != false) { if (view == LookupView.Card) speak() else _state.value.lookup?.let { pronounce(it) } }
+        if (translate && isTerm && prefs.value?.speech?.autoPlay != false) speak()
         ipaJob?.cancel()
         if (wantsIpa) {
             val before = wordsBefore(block.text, sel.start)
@@ -658,11 +645,8 @@ class ReaderViewModel(
     fun markWord(kind: MarkKind) {
         val l = _state.value.lookup ?: return
         if (l.selection.kind != SelectionKind.Word) return
-        val fromBox = l.view == LookupView.Box
         marker.mark(l.selection, kind, create = { createEntry(l.selection, l.text, l.context, savedTranslation(l)) }) {
-            // Na caixa pequena, escolher a marca encerra a consulta: o realce no texto é a confirmação.
-            if (fromBox) clearSelection()
-            else _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: s.lookup) }
+            _state.update { s -> s.copy(lookup = s.lookup?.takeIf { it.selection == l.selection }?.copy(saved = true) ?: s.lookup) }
         }
     }
 

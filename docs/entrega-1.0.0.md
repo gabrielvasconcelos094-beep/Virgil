@@ -1,4 +1,6 @@
-# Virgil 1.0.0 — leitor mais simples, tradução visível, voz única, toque em palavra
+# Virgil 1.0 — leitor mais simples, tradução visível, voz única, toque em palavra
+
+> **Correção 1.0.1 (APK `dist/Virgil-1.0.1.apk`, versionCode 16, SHA-256 `04a2e9be13eb9a06a7a2732076ac151830dd0132a358d9cd032d69d578819f1f`).** O 1.0.0 errou ao tirar do toque o cartão da palavra (transcrição fonética, verbetes dos dicionários importados e tradução da IA), deixando-o atrás de "Mais detalhes". No 1.0.1 **um toque volta a abrir o cartão completo** e a mostrar a nota de tradução sobre a palavra, e fala a palavra. O que o modo de toque decide agora é só a marcação: em "Falar; dois toques marcam" as opções de marcar aparecem com dois toques rápidos na mesma palavra ou pelo botão "Marcar" do cartão; em "Falar e oferecer a marcação" elas já vêm no primeiro toque. A caixa pequena (`WordBox`) foi removida. Nada é marcado sem sua escolha. Testes: `:app` 54/0 falhas em 3 execuções limpas seguidas, `:feature:reader` 69/0, `:core:model` 27/0. Os trechos abaixo sobre "caixa de marcação" descrevem o 1.0.0.
 
 APK: `dist/Virgil-1.0.0.apk` (não versionado; versionCode 15) · SHA-256 `a71a3f643bcc262c4e1dd68c7e3f7f8d7ef694b0f794a258590121f94f5b0064`
 Documentos do processo: `docs/auditoria-ux-1.0.md` (auditoria), `docs/proposta-ux-1.0.md` (proposta). Capturas: `docs/design/capturas-1.0/` (antes: `docs/design/capturas/`).

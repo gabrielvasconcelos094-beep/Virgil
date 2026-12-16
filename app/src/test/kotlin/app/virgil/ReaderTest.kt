@@ -99,6 +99,7 @@ class ReaderTest {
         // O DataStore é único no processo: sem isto, a fonte da palavra escolhida por um teste vazaria para os seguintes.
         PreferencesStore(ctx).setWordSource(app.virgil.core.model.WordTranslationSource.Ai)
         PreferencesStore(ctx).setWordTapMode(app.virgil.core.model.WordTapMode.Pronounce)
+        PreferencesStore(ctx).setReadingMode(app.virgil.core.model.ReadingMode.Scroll)
         db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
         files = BookFiles(tmp.newFolder("books"))
         val epub = tmp.newFile("pp.epub")
@@ -113,7 +114,7 @@ class ReaderTest {
 
     private val sentenceText = "Mr. Bennet replied that he had not."
 
-    /** Dois toques rápidos na mesma palavra (o segundo dentro da janela de 400 ms): abre a caixa de marcação. */
+    /** Dois toques rápidos na mesma palavra (o segundo dentro da janela de 400 ms): o cartão passa a mostrar as opções de marcar. */
     private fun doubleTapWord(xFraction: Float = 0.18f, yFraction: Float = 0.3f) {
         compose.onAllNodesWithText(sentenceText)[0].performTouchInput {
             val p = androidx.compose.ui.geometry.Offset(width * xFraction, height * yFraction)
@@ -127,12 +128,13 @@ class ReaderTest {
 
     private fun waitBox() = compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isNotEmpty() }
     private fun waitNoBox() = compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isEmpty() }
-    private fun closeByBackgroundTap() = compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.5f, height * 0.92f)) }
+    /** Fecha o cartão (ele cobre o rodapé, então um toque ali não chega ao fundo). */
+    private fun closeByBackgroundTap() { compose.onNodeWithContentDescription("Fechar").performClick() }
 
-    private fun openCardByDoubleTap() {
-        doubleTapWord(0.42f)
-        waitBox()
-        compose.onNodeWithText("Mais detalhes").performTouchInput { click() }
+    /** Um toque abre o cartão completo (tradução, transcrição, dicionário), sem opções de marcar. */
+    private fun openCard(xFraction: Float = 0.42f, yFraction: Float = 0.3f) {
+        singleTapWord(xFraction, yFraction)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun setContentSimple(speech: app.virgil.engine.speech.SpeechEngine? = null, translator: Translator? = null) {
@@ -210,8 +212,8 @@ class ReaderTest {
     @Config(qualifiers = "w360dp-h640dp-xxhdpi")
     @Test fun capturasLeitor360() = capturasDoLeitor("360dp", dark = false, fontScale = 1f)
 
-    /** Modo B: um toque já fala e abre a caixa de marcação; ainda assim nada é marcado sem escolha. */
-    @Test fun modoOferecerAbreACaixaNoPrimeiroToqueESemMarcarNada() {
+    /** Modo B: um toque já fala e abre o cartão com as opções de marcar; ainda assim nada é marcado sem escolha. */
+    @Test fun modoOferecerMostraAsOpcoesNoPrimeiroToqueESemMarcarNada() {
         runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordTapMode(app.virgil.core.model.WordTapMode.Offer) }
         val speech = FakeSpeech(java.util.Collections.synchronizedList(mutableListOf()))
         setContentSimple(speech)
@@ -220,21 +222,21 @@ class ReaderTest {
         assertThat(speech.spoken.first()).isEqualTo("Bennet" to Language.EN_GB)
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-caixa-modo-b.png")
+        compose.onAllNodesWithText("Frase").assertCountEquals(1)          // é o cartão completo, com tradução, transcrição e dicionário
         compose.onNodeWithText("Não conheço a pronúncia").performTouchInput { click() }
         awaitMain { runBlocking { db.vocabulary().find("en-GB", "bennet") }?.markKind == "Pronunciation" }
-        waitNoBox()
     }
 
-    /** Modo A: o segundo toque fora da janela de 400 ms não é "dois toques": só repete a fala, sem caixa. */
-    @Test fun segundoToqueLentoNaMesmaPalavraSoRepeteAFala() {
+    /** Modo A: o segundo toque fora da janela de 400 ms não é "dois toques": fecha o cartão, sem opções de marcar. */
+    @Test fun segundoToqueLentoNaMesmaPalavraFechaOCartaoSemMarcar() {
         val speech = FakeSpeech(java.util.Collections.synchronizedList(mutableListOf()))
         setContentSimple(speech)
         singleTapWord()
         compose.waitUntil(5_000) { speech.spoken.size == 1 }
         Thread.sleep(600)
         singleTapWord()
-        compose.waitUntil(5_000) { speech.spoken.size == 2 }
         compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Frase").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes()).isEmpty()
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()
     }
@@ -276,28 +278,29 @@ class ReaderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-escuro.png")
         dark = false
 
-        // Um toque: fala/mostra a nota e NÃO abre caixa nem marca nada (nenhuma marca silenciosa).
+        // Um toque: abre o cartão completo (tradução, Frase/Parágrafo) e NÃO mostra opções de marcar nem marca nada.
         singleTapWord()
-        compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Tradução local ainda não disponível: nenhum modelo de tradução instalado.").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-consulta.png")
         assertThat(compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("No vocabulário").fetchSemanticsNodes()).isEmpty()
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()
         closeByBackgroundTap()
         compose.waitForIdle()
 
-        // Dois toques rápidos na mesma palavra: caixa pequena com as três marcas, "Já sei" só quando já há marca.
+        // Dois toques rápidos na mesma palavra: o cartão mostra as três marcas, "Já sei" só quando já há marca.
         doubleTapWord()
         waitBox()
         compose.onNodeWithText("Não conheço o significado").assertIsDisplayed()
         compose.onNodeWithText("Não conheço a pronúncia").assertIsDisplayed()
         compose.onNodeWithText("Tenho dificuldade com ambos").assertIsDisplayed()
-        compose.onNodeWithText("Mais detalhes").assertIsDisplayed()
+        compose.onNodeWithText("Frase").assertIsDisplayed()                   // continua o cartão completo
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-caixa-marcacao.png")
-        assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()   // ver a caixa não marca
+        assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()   // ver as opções não marca
 
-        // Escolher "Não conheço o significado" grava uma vez e fecha a caixa; o realce é a confirmação.
+        // Escolher "Não conheço o significado" grava uma vez; o realce é a confirmação.
         compose.onNodeWithText("Não conheço o significado").performTouchInput { click() }
-        waitNoBox()
         fun entry() = runBlocking { db.vocabulary().find("en-GB", "bennet")!! }
         awaitMain { runBlocking { db.vocabulary().find("en-GB", "bennet") } != null }
         val saved = runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }
@@ -308,39 +311,30 @@ class ReaderTest {
         assertThat(entry().markKind).isEqualTo("Meaning")
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-marcado.png")
 
-        // Trocar a marca: "não sei a pronúncia" (sem duplicar a palavra).
-        closeByBackgroundTap(); compose.waitForIdle()
-        doubleTapWord(); waitBox()
+        // Trocar a marca no próprio cartão: "não conheço a pronúncia" (sem duplicar a palavra).
         compose.onNodeWithText("Não conheço a pronúncia").performTouchInput { click() }
         awaitMain { entry().markKind == "Pronunciation" }
-        waitNoBox()
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).hasSize(1)
 
         // "Tenho dificuldade com ambos" é uma categoria nova, salva e realçada como as outras.
-        doubleTapWord(); waitBox()
         compose.onNodeWithText("Tenho dificuldade com ambos").performTouchInput { click() }
         awaitMain { entry().markKind == "Both" }
         assertThat(runBlocking { vocab.marks(app.virgil.core.model.Language.EN_GB).first() }).containsExactly("bennet", app.virgil.core.model.MarkKind.Both)
         assertThat(entry().lookupCount).isEqualTo(1)
 
         // "Já sei": o realce some e a palavra continua no vocabulário como conhecida.
-        doubleTapWord(); waitBox()
         compose.onNodeWithText("Já sei").performTouchInput { click() }
         awaitMain { entry().state == "Known" }
         assertThat(runBlocking { vocab.marks(app.virgil.core.model.Language.EN_GB).first() }).isEmpty()
 
         // Marcar de novo traz a palavra de volta ao realce.
+        compose.waitForIdle(); Thread.sleep(500)
         doubleTapWord(); waitBox()
         compose.onNodeWithText("Não conheço o significado").performTouchInput { click() }
         awaitMain { entry().state != "Known" && entry().markKind == "Meaning" }
         assertThat(runBlocking { vocab.marks(app.virgil.core.model.Language.EN_GB).first() }).containsExactly("bennet", app.virgil.core.model.MarkKind.Meaning)
 
-        // "Mais detalhes" abre o cartão completo (tradução, Frase/Parágrafo); a palavra já marcada aparece como salva.
-        doubleTapWord(); waitBox()
-        compose.onNodeWithText("Mais detalhes").performTouchInput { click() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Tradução local ainda não disponível: nenhum modelo de tradução instalado.").assertIsDisplayed()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-consulta.png")
+        // Frase/Parágrafo no mesmo cartão.
         compose.onNodeWithText("Frase").performTouchInput { click() }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-frase.png")
@@ -443,13 +437,12 @@ class ReaderTest {
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
-        // Um toque fala a palavra na hora e traduz; o cartão completo vem por "Mais detalhes" e nada é salvo sozinho.
+        // Um toque fala a palavra na hora, traduz e abre o cartão completo; nada é salvo sozinho.
         singleTapWord(0.42f, 0.5f)
         compose.waitUntil(5_000) { speech.spoken.isNotEmpty() }
         compose.waitUntil(5_000) { log.contains("traducao:replied") }
         assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()
-        Thread.sleep(500)
-        openCardByDoubleTap()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isNotEmpty() }
         // Ordem: áudio já pedido → IPA do léxico → tradução quando pronta.
         compose.waitUntil(5_000) { compose.onAllNodesWithText("/ɹɪˈplaɪd/").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu").fetchSemanticsNodes().isNotEmpty() }
@@ -507,7 +500,7 @@ class ReaderTest {
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
-        openCardByDoubleTap()
+        openCard()
         // a IA traduz sozinha (sem botão) e o verbete aparece abaixo
         compose.waitUntil(5_000) { compose.onAllNodesWithText("respondeu-ia").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("reply v. responder; n. resposta").fetchSemanticsNodes().isNotEmpty() }
@@ -702,7 +695,7 @@ class ReaderTest {
             if (style == app.virgil.core.model.TranslationStyle.Replace) {
                 // a palavra foi trocada no texto; tocar numa palavra depois dela seleciona a palavra certa
                 val shown = "Mr. Bennet respondeu that he had not."
-                compose.waitUntil(5_000) { compose.onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(8_000) { compose.onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty() }
                 val node = compose.onAllNodesWithText(shown)[0]
                 val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
                 node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
@@ -710,9 +703,9 @@ class ReaderTest {
                 compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-claro.png")
                 node.performTouchInput { val p = androidx.compose.ui.geometry.Offset(box.center.x, box.center.y); click(p); advanceEventTime(60); click(p) }
                 waitBox()
-                compose.onAllNodesWithText("had", substring = false)[0].assertIsDisplayed()          // a caixa mostra a palavra certa
+                compose.onAllNodesWithText("had", substring = false)[0].assertIsDisplayed()          // o cartão mostra a palavra certa
                 compose.waitForIdle()
-                assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()   // ver a caixa não marca
+                assertThat(runBlocking { db.vocabulary().observe(null, null, null, null, null).first() }).isEmpty()   // ver as opções não marca
                 compose.onRoot().captureRoboImage("build/outputs/roborazzi/traducao-estilo-$tag-depois.png")
                 compose.onNodeWithContentDescription("Fechar").performClick(); waitNoBox()
             } else {

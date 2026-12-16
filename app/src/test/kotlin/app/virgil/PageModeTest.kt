@@ -285,15 +285,15 @@ class PageModeTest {
         // toque numa palavra da última linha da página: marca, abre o cartão e a página sobe para a palavra ficar acima dele
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(PageContentTag).fetchSemanticsNodes().isNotEmpty() }
         val before = compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top
-        compose.onNodeWithTag(PageContentTag).performTouchInput { val p = Offset(width * 0.12f, height - 44f); click(p); advanceEventTime(60); click(p) }   // dois toques: caixa de marcação
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(PageContentTag).performTouchInput { val p = Offset(width * 0.12f, height - 44f); click(p) }   // um toque: abre o cartão
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         val during = compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top
         println("PAGINA-CARTAO topo antes=$before durante=$during")
         assertThat(during.value).isLessThan(before.value)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/pagina-consulta.png")
         compose.onNodeWithContentDescription("Fechar").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(5_000) { compose.onNodeWithTag(PageContentTag).getBoundsInRoot().top == before }
 
         // passa as páginas até o capítulo II
@@ -375,10 +375,11 @@ class PageModeTest {
         compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height * 0.5f)) }
         compose.waitUntil(8_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(150)
-        compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height * 0.5f)) }   // 2.º toque: abre a caixa
+        compose.onNodeWithTag(PageContentTag).performTouchInput { click(Offset(width * 0.12f, height * 0.5f)) }   // 2.º toque: mostra as opções de marcar
         compose.waitUntil(8_000) { compose.onAllNodesWithText("O que você quer marcar?").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        assertThat(pageHeight()).isEqualTo(before)                           // a caixa abriu (a barra some): a página não mudou
+        assertThat(pageHeight()).isEqualTo(before)                           // o cartão abriu (a barra some): a página não mudou
+        runBlocking { prefs.update { setReadingMode(ReadingMode.Scroll); setTranslateAhead(true) } }
     }
 
     /** Altura de layout da página (os limites na tela ficam cortados quando a página sobe). */
@@ -474,9 +475,12 @@ class PageModeTest {
                 compose.waitUntil(8_000) { compose.onAllNodesWithText("respondeu", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 compose.waitForIdle()
                 assertThat(pageHeight()).isEqualTo(before)
-                compose.onAllNodesWithText("O que você quer marcar?").assertCountEquals(0)      // um toque só fala e mostra a nota: sem caixa
-                Thread.sleep(500)                                                            // o próximo toque não conta como segundo toque
+                compose.onAllNodesWithText("O que você quer marcar?").assertCountEquals(0)      // um toque abre o cartão sem as opções de marcar
+                compose.onAllNodesWithText("Frase").assertCountEquals(1)
+                compose.onNodeWithContentDescription("Fechar").performClick()
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("Frase").fetchSemanticsNodes().isEmpty() }
                 compose.waitForIdle()
+                assertThat(pageHeight()).isEqualTo(before)
             }
         }
         runBlocking { prefs.update { setTranslationStyle(app.virgil.core.model.TranslationStyle.Popover) } }

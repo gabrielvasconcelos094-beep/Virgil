@@ -62,12 +62,15 @@ enum class WidgetRefresh(val minutes: Long, val labelPt: String) {
 
 enum class WidgetTheme(val labelPt: String) { System("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
 
-/** O que um toque numa palavra do texto faz (Rolagem e Página). */
+/**
+ * O que um toque numa palavra do texto faz (Rolagem e Página). Nos dois modos o toque fala a palavra e abre o cartão com a
+ * tradução no contexto, a transcrição fonética e os dicionários; a diferença é só quando as opções de marcar aparecem.
+ */
 enum class WordTapMode(val labelPt: String, val hintPt: String) {
-    /** Um toque fala a palavra, sem caixa; dois toques rápidos na mesma palavra abrem a caixa de marcação. */
-    Pronounce("Falar; dois toques marcam", "Um toque só fala a palavra e mostra a tradução curta, sem abrir nada. Dois toques rápidos na mesma palavra abrem uma caixa pequena para marcar."),
-    /** Um toque fala a palavra e já abre a caixa de marcação. */
-    Offer("Falar e oferecer a marcação", "Um toque fala a palavra e abre a caixa pequena para marcar na hora. Mais direto, com um toque a mais na tela."),
+    /** O cartão abre sem opções de marcar; dois toques rápidos na mesma palavra as mostram. */
+    Pronounce("Falar; dois toques marcam", "Um toque fala a palavra e mostra o cartão com a tradução, a transcrição e o dicionário. Dois toques rápidos na mesma palavra mostram, no cartão, as opções de marcar."),
+    /** O cartão já abre com as opções de marcar. */
+    Offer("Falar e oferecer a marcação", "Um toque fala a palavra e mostra o cartão já com as opções de marcar. Mais direto, com um pouco mais de coisa na tela."),
 }
 
 data class AppPreferences(
