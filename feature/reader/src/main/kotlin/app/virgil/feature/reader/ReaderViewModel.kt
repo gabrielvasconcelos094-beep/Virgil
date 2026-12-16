@@ -326,6 +326,7 @@ class ReaderViewModel(
         ping()
     }
 
+    fun dismissReaderHint() = viewModelScope.launch { prefsRepo.update { setReaderHintSeen() } }
     fun hideControls() = _state.update { it.copy(controlsVisible = false) }
 
     fun setReading(r: ReadingPreferences) = viewModelScope.launch { prefsRepo.update { setReading(r) } }

@@ -12,6 +12,9 @@ import androidx.compose.foundation.background
 import app.virgil.core.model.power.PauseReason
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -386,6 +389,13 @@ private fun ReaderScreen(
             )
         }
 
+        // Dica de primeiro uso: some de vez com "Entendi" ou no primeiro toque numa palavra (o gesto já foi aprendido).
+        val showHint = !appPrefs.readerHintSeen && doc != null && !state.controlsVisible && state.lookup == null && sheet == null
+        LaunchedEffect(state.lookup != null) { if (state.lookup != null && !appPrefs.readerHintSeen) vm.dismissReaderHint() }
+        AnimatedVisibility(showHint, enter = fadeIn(tween(220)), exit = fadeOut(tween(160)), modifier = Modifier.align(Alignment.BottomCenter)) {
+            ReaderHint(onDismiss = vm::dismissReaderHint, modifier = Modifier.navigationBarsPadding().padding(start = Spacing.screen, end = Spacing.screen, bottom = if (showBar) 56.dp else 28.dp))
+        }
+
         if (showBar && pretranslator != null) {
             val barBottom = if (state.controlsVisible) with(density) { controlsHeight.toDp() } else 0.dp
             Row(
@@ -638,4 +648,23 @@ internal fun openVoiceInstall(context: android.content.Context) {
     val install = android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     val settings = android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(install) }.recoverCatching { context.startActivity(settings) }
+}
+
+@Composable
+private fun ReaderHint(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(app.virgil.core.designsystem.theme.VirgilShapes.medium)
+            .background(Virgil.colors.surfaceRaised)
+            .border(1.dp, Virgil.colors.divider, app.virgil.core.designsystem.theme.VirgilShapes.medium)
+            .padding(start = Spacing.lg, top = Spacing.md, bottom = Spacing.md, end = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text("Toque numa palavra para ouvir e ver a tradução, a pronúncia e o dicionário.", style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary)
+            Text("Toque no meio da página para os capítulos, o texto, o áudio e a tradução.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+        }
+        TextButton(onClick = onDismiss) { Text("Entendi") }
+    }
 }

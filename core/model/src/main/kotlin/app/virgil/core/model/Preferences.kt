@@ -97,6 +97,8 @@ data class AppPreferences(
     val batchOnlyWhileCharging: Boolean = false,
     /** Abaixo deste percentual, fora da tomada, as tarefas grandes de IA esperam. */
     val batchMinBattery: Int = 20,
+    /** A dica de primeiro uso do leitor (tocar na palavra, tocar no meio para os controles) já foi vista. */
+    val readerHintSeen: Boolean = false,
 )
 
 /**

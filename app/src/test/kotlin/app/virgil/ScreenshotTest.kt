@@ -95,7 +95,7 @@ class ScreenshotTest {
     }
 
     @Test fun biblioteca() = shot("biblioteca") {
-        LibraryScreen(LibraryUiState(loading = false, books = books, totalBooks = books.size, languages = books.mapNotNull { it.language }.distinct()), onSearch = {}, onOpenBook = {}, onOpenSettings = {})
+        LibraryScreen(LibraryUiState(loading = false, books = books, totalBooks = books.size, languages = books.mapNotNull { it.language }.distinct(), current = books.first()), onSearch = {}, onOpenBook = {}, onOpenSettings = {})
     }
 
     @Test fun bibliotecaVazia() = shot("biblioteca-vazia", listOf(false)) { LibraryScreen(LibraryUiState(loading = false), onSearch = {}, onOpenBook = {}, onOpenSettings = {}) }
@@ -128,7 +128,7 @@ class ScreenshotTest {
                 }
             }
         }
-        compose.onNodeWithText("Tradução ao tocar numa palavra").performScrollTo()
+        compose.onNodeWithText("Como a tradução aparece no texto").performScrollTo()
         compose.onNodeWithText("Sublinhado").performScrollTo()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/configuracoes-traducao-claro.png")

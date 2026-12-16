@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +99,8 @@ data class LibraryUiState(
     val languages: List<Language> = emptyList(),
     val imports: List<ImportJob> = emptyList(),
     val message: String? = null,
+    /** Último livro aberto e ainda não terminado; aparece em destaque no alto da estante. */
+    val current: Book? = null,
 )
 
 class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, private val imports: ImportController?) : ViewModel() {
@@ -124,6 +128,7 @@ class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, p
         LibraryUiState(
             loading = false, books = sorted, query = q, totalBooks = books.size, sort = s, language = l,
             languages = books.mapNotNull { it.language }.distinct(), imports = jobs, message = msg,
+            current = continueReading(books),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -139,6 +144,10 @@ class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, p
 
     private fun String.fold() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 }
+
+/** O livro do destaque "Continuar lendo": o último aberto que ainda não foi terminado (nenhum, se nada foi aberto). */
+internal fun continueReading(books: List<Book>): Book? =
+    books.filter { it.lastOpenedAt != null && it.finishedAt == null }.maxByOrNull { it.lastOpenedAt!! }
 
 /** Tipos aceitos no seletor. "octet-stream" porque muitos gerenciadores não reconhecem .epub. */
 private val ImportMimeTypes = arrayOf("application/epub+zip", "text/plain", "application/octet-stream")
@@ -235,6 +244,11 @@ fun LibraryScreen(
                         }
                     }
                 }
+                // Em busca ou filtro o leitor procura outra coisa; o destaque só aparece com a estante inteira.
+                val current = state.current
+                if (current != null && state.query.isBlank() && state.language == null && !searching) {
+                    ContinueReading(current, onOpen = { onOpenBook(current.id) })
+                }
                 state.message?.let { Notice(it, isError = true, onDismiss = onDismissMessage) }
                 state.imports.forEach { job -> ImportRow(job, onDismissImport) }
             }
@@ -250,6 +264,46 @@ fun LibraryScreen(
             }
         }
         items(state.books, key = { it.id }) { book -> BookTile(book, onClick = { onOpenBook(book.id) }, onDetails = { onDetails(book) }, onDelete = { onDelete(book) }) }
+    }
+}
+
+@Composable
+private fun ContinueReading(book: Book, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.sm, bottom = Spacing.lg)
+            .clip(VirgilShapes.medium)
+            .background(Virgil.colors.surface)
+            .clickable(onClickLabel = "Continuar lendo", onClick = onOpen)
+            .padding(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(64.dp)) {
+            val placeholder: @Composable () -> Unit = { TypographicCover(book.title, book.author, compact = true, modifier = Modifier.fillMaxWidth()) }
+            if (book.coverPath != null) {
+                FileImage(
+                    path = book.coverPath, contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(VirgilShapes.small),
+                    targetWidthPx = 200, placeholder = placeholder,
+                )
+            } else placeholder()
+        }
+        Spacer(Modifier.width(Spacing.lg))
+        Column(Modifier.weight(1f)) {
+            Text("Continuar lendo", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.primary)
+            Spacer(Modifier.height(Spacing.xs))
+            Text(book.title, style = MaterialTheme.typography.titleMedium, color = Virgil.colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!book.author.isNullOrBlank()) {
+                Text(book.author!!, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(Spacing.sm))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ThinProgress(book.progress) }
+                Spacer(Modifier.width(Spacing.sm))
+                Text("${(book.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
+            }
+        }
     }
 }
 

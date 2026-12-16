@@ -128,7 +128,7 @@ data class PretranslationState(
  * traduzido duas vezes, e um item interrompido no meio nunca é gravado.
  *
  * Um item por vez, sempre de fundo: o toque do leitor tem prioridade (cancela o item em andamento e a tarefa espera
- * alguns segundos antes de voltar). Antes de cada item a tarefa consulta o [batchGate]; se o aparelho esquentar, a bateria
+ * alguns segundos antes de voltar). Antes de cada item a tarefa consulta o [batchGate]; se o Android declarar o aparelho quente demais (crítico), a bateria
  * baixar ou o leitor pausar, o item em andamento é interrompido e a tarefa fica parada, sem consultar nada em intervalos,
  * até as condições voltarem. Não há serviço em primeiro plano nem wakelock: a tarefa vive com o app aberto.
  */

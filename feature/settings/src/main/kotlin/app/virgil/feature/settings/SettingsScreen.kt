@@ -158,6 +158,35 @@ fun SettingsScreen(
             Text("Configurações", style = MaterialTheme.typography.headlineSmall, color = Virgil.colors.textPrimary)
         }
 
+        SectionLabel("Recursos no aparelho")
+        SettingsGroup {
+            NavRow(
+                Icons.Outlined.Translate, "Modelos e armazenamento",
+                translationSummary ?: "Nenhum modelo de tradução instalado. Baixe, exporte e importe modelos e vozes; tudo roda no aparelho.",
+                onOpenTranslation,
+            )
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.MenuBook, "Dicionários",
+                dictionarySummary ?: "Importe um dicionário do Kindle (MOBI) ou em EPUB para consultas instantâneas e offline.",
+                onOpenDictionaries,
+            )
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.VolumeUp, "Voz e transcrição fonética",
+                "Voz do Android no idioma do livro · velocidade ${SpeechRates.firstOrNull { kotlin.math.abs(it.first - prefs.speech.rate) < 0.01f }?.second?.lowercase() ?: "personalizada"}" +
+                    (if (prefs.speech.autoPlay) " · toca ao consultar" else "") + (if (prefs.speech.showIpa) " · IPA" else ""),
+                onOpenSpeech,
+            )
+            GroupDivider()
+            NavRow(
+                Icons.AutoMirrored.Outlined.VolumeUp, "Áudios gerados",
+                audioSummary ?: "Áudios de capítulo criados no aparelho, para ouvir sem internet.",
+                onOpenAudioLibrary,
+            )
+        }
+
+        Divider()
         SectionLabel("Aparência")
         app.virgil.core.designsystem.component.ThemePicker(prefs.theme, onTheme)
 
@@ -168,15 +197,25 @@ fun SettingsScreen(
         ReadingControls(prefs.reading, onReading)
 
         Divider()
-        SectionLabel("Tradução ao tocar numa palavra")
-        Text(
-            "Ao tocar numa palavra, a IA do aparelho traduz na hora, pelo contexto da frase. Os verbetes dos dicionários importados aparecem abaixo, no cartão.",
-            style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
-            modifier = Modifier.padding(horizontal = Spacing.screen),
-        )
+        SectionLabel("Ao tocar numa palavra")
+        Text("Vale na Rolagem e na Página. Nada é marcado sem você escolher: a marca só vem das opções de marcar do cartão.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+        app.virgil.core.model.WordTapMode.entries.forEach { m ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onWordTapMode(m) }.padding(start = Spacing.screen - 12.dp, end = Spacing.screen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = prefs.wordTapMode == m, onClick = null, modifier = Modifier.padding(12.dp), colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = Virgil.colors.primary))
+                Column(Modifier.padding(vertical = Spacing.xs)) {
+                    Text(m.labelPt, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary)
+                    Text(m.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                }
+            }
+        }
+        SwitchRow("Falar a palavra ao tocar", "Usa a voz do sistema escolhida para o idioma em Voz e transcrição fonética", prefs.speech.autoPlay) { onTapSpeak(it) }
         Spacer(Modifier.height(Spacing.md))
+        Text("Como a tradução aparece no texto", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textPrimary, modifier = Modifier.padding(horizontal = Spacing.screen))
         Text(
-            "Como a tradução da palavra aparece no texto, junto do cartão de consulta. Vale para a rolagem e as páginas. Nas páginas, \"Substituir\" aparece como balão.",
+            "A IA do aparelho traduz a palavra pelo contexto da frase; o cartão mostra também a pronúncia e os dicionários importados. Nas páginas, \"Substituir\" aparece como balão.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.screen),
         )
@@ -188,6 +227,21 @@ fun SettingsScreen(
             }
         }
         SwitchRow("Traduzir frases e parágrafos sozinho", "Nos modos frase e parágrafo. Desligado, o modelo só traduz quando você toca em Traduzir.", prefs.autoTranslateUnits) { onAutoTranslateUnits(it) }
+
+        Divider()
+        SectionLabel("Vocabulário")
+        SwitchRow("Marcar como \"não sei\" ao consultar no cartão", "Vale para os modos Frase e Parágrafo e para expressões escolhidas com toque longo. Na Rolagem e na Página a marca é sempre escolhida por você.", prefs.autoSaveLookups) { onAutoSave(it) }
+        SwitchRow(
+            "Palavras que passo sem tocar ficam como conhecidas",
+            "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Se você marcar uma delas depois, ela volta como palavra nova; só tocar para ouvir não muda nada.",
+            prefs.knownByReading,
+        ) { onKnownByReading(it) }
+        if (readKnownCount > 0) {
+            Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text("$readKnownCount palavras marcadas como conhecidas por leitura.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                app.virgil.core.designsystem.component.TonalButton("Esquecer essas palavras", onClick = onForgetReadKnown, compact = true)
+            }
+        }
 
         Divider()
         SectionLabel("Seus níveis")
@@ -203,37 +257,6 @@ fun SettingsScreen(
                     QuietChip("—", prof.level == null) { onLevel(prof.language, null) }
                     CefrLevel.entries.forEach { lvl -> QuietChip(lvl.label, prof.level == lvl) { onLevel(prof.language, lvl) } }
                 }
-            }
-        }
-
-        Divider()
-        SectionLabel("Ao tocar em uma palavra")
-        Text("Vale na Rolagem e na Página. Nada é marcado sem você escolher: a marca só vem das opções de marcar do cartão.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
-        app.virgil.core.model.WordTapMode.entries.forEach { m ->
-            Row(
-                Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onWordTapMode(m) }.padding(start = Spacing.screen - 12.dp, end = Spacing.screen),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.RadioButton(selected = prefs.wordTapMode == m, onClick = null, modifier = Modifier.padding(12.dp), colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = Virgil.colors.primary))
-                Column(Modifier.padding(vertical = Spacing.xs)) {
-                    Text(m.labelPt, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary)
-                    Text(m.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-                }
-            }
-        }
-        SwitchRow("Falar a palavra ao tocar", "Usa a voz do sistema escolhida para o idioma em Voz e transcrição fonética", prefs.speech.autoPlay) { onTapSpeak(it) }
-        Divider()
-        SectionLabel("Vocabulário")
-        SwitchRow("Marcar como \"não sei\" ao consultar no cartão", "Vale para os modos Frase e Parágrafo e para expressões escolhidas com toque longo. Na Rolagem e na Página a marca é sempre escolhida por você.", prefs.autoSaveLookups) { onAutoSave(it) }
-        SwitchRow(
-            "Palavras que passo sem tocar ficam como conhecidas",
-            "Ao virar a página sem tocar em nada, as palavras dela entram como conhecidas: não aparecem realçadas nem nas revisões e deixam de ser pré-traduzidas. Folhear rápido, voltar e pular capítulos não contam. Se você marcar uma delas depois, ela volta como palavra nova; só tocar para ouvir não muda nada.",
-            prefs.knownByReading,
-        ) { onKnownByReading(it) }
-        if (readKnownCount > 0) {
-            Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text("$readKnownCount palavras marcadas como conhecidas por leitura.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-                app.virgil.core.designsystem.component.TonalButton("Esquecer essas palavras", onClick = onForgetReadKnown, compact = true)
             }
         }
 
@@ -272,35 +295,6 @@ fun SettingsScreen(
         ChipRow { WidgetRefresh.entries.forEach { r -> QuietChip(r.labelPt, prefs.widgetRefresh == r) { onWidgetRefresh(r) } } }
         ChipRow { WidgetTheme.entries.forEach { t -> QuietChip(t.labelPt, prefs.widgetTheme == t) { onWidgetTheme(t) } } }
         SwitchRow("Mostrar a frase do livro", "Quando o widget tiver espaço", prefs.widgetShowExample) { onWidgetExample(it) }
-
-        Divider()
-        SectionLabel("Recursos no aparelho")
-        SettingsGroup {
-            NavRow(
-                Icons.Outlined.Translate, "Modelos e armazenamento",
-                translationSummary ?: "Nenhum modelo de tradução instalado. Baixe, exporte e importe modelos e vozes; tudo roda no aparelho.",
-                onOpenTranslation,
-            )
-            GroupDivider()
-            NavRow(
-                Icons.AutoMirrored.Outlined.MenuBook, "Dicionários",
-                dictionarySummary ?: "Importe um dicionário do Kindle (MOBI) ou em EPUB para consultas instantâneas e offline.",
-                onOpenDictionaries,
-            )
-            GroupDivider()
-            NavRow(
-                Icons.AutoMirrored.Outlined.VolumeUp, "Voz e transcrição fonética",
-                "Voz do Android no idioma do livro · velocidade ${SpeechRates.firstOrNull { kotlin.math.abs(it.first - prefs.speech.rate) < 0.01f }?.second?.lowercase() ?: "personalizada"}" +
-                    (if (prefs.speech.autoPlay) " · toca ao consultar" else "") + (if (prefs.speech.showIpa) " · IPA" else ""),
-                onOpenSpeech,
-            )
-            GroupDivider()
-            NavRow(
-                Icons.AutoMirrored.Outlined.VolumeUp, "Áudios gerados",
-                audioSummary ?: "Áudios de capítulo criados no aparelho, para ouvir sem internet.",
-                onOpenAudioLibrary,
-            )
-        }
 
         Divider()
         SectionLabel("Sobre")

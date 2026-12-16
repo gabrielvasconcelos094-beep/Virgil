@@ -148,19 +148,13 @@ fun VocabularyScreen(
             }
         }
         item {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.screen, vertical = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
+            app.virgil.core.designsystem.component.ChipRow(Modifier.padding(top = Spacing.xs)) {
                 QuietChip("Todos", f.language == null) { onFilter(f.copy(language = null)) }
                 Language.Learnable.forEach { l ->
                     QuietChip(l.displayNamePt.substringBefore(" ("), f.language == l) { onFilter(f.copy(language = if (f.language == l) null else l)) }
                 }
             }
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.screen),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
+            app.virgil.core.designsystem.component.ChipRow {
                 listOf(LearningState.New, LearningState.Learning, LearningState.Known).forEach { s ->
                     QuietChip(s.labelPt, f.state == s) { onFilter(f.copy(state = if (f.state == s) null else s)) }
                 }

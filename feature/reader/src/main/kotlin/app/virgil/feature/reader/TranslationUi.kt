@@ -233,7 +233,11 @@ internal fun TranslateSheet(
                 st.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error) }
                 if (st.phase == JobPhase.Finished) st.stats?.takeIf { it.inferredItems > 0 }?.let { m ->
                     Text(
-                        "Medido neste aparelho: ${m.inferredItems} itens traduzidos pelo modelo, ${m.avgItemMs} ms em média; ${m.thermalPauses} pausas por calor, ${m.batteryPauses} por bateria.",
+                        buildString {
+                            append("${m.inferredItems} itens traduzidos pelo modelo, ${m.avgItemMs} ms cada em média.")
+                            val pauses = m.thermalPauses + m.batteryPauses
+                            if (pauses > 0) append(" Pausou $pauses ${if (pauses == 1) "vez" else "vezes"} por bateria ou aparelho quente demais.")
+                        },
                         style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
                     )
                 }
@@ -267,7 +271,7 @@ internal fun TranslateSheet(
                     }) { Text("A partir daqui") }
                 }
                 Text(
-                    "Traduz de uma vez as frases e as palavras, um parágrafo por vez, e deixa o resultado guardado. Usa o processador e a bateria; roda com o app aberto e para sozinha se o aparelho esquentar ou a bateria ficar baixa.",
+                    "Traduz frases e palavras parágrafo por parágrafo e guarda o resultado no aparelho. Roda com o app aberto e pausa sozinha se a bateria ficar baixa.",
                     style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
                 )
             }
@@ -301,7 +305,7 @@ internal fun TranslateSheet(
 
         // ---------------------------------------------------------------- opções
         SectionLabel("Opções")
-        SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; para quando você toca numa palavra, o aparelho esquenta ou a bateria baixa", ahead) { vm.setTranslateAhead(it) }
+        SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; espera enquanto o cartão de uma palavra está aberto e pausa se a bateria ficar baixa", ahead) { vm.setTranslateAhead(it) }
         SwitchRow("Traduzir o capítulo só com o carregador", "A tradução em lote fica aguardando enquanto o aparelho não estiver carregando", onlyCharging) { vm.setBatchOnlyWhileCharging(it) }
 
         // ---------------------------------------------------------------- apagar

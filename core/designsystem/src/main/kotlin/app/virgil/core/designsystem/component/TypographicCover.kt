@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,19 +73,42 @@ fun TypographicCover(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = title,
-                style = TextStyle(
-                    fontFamily = VirgilFonts.Literata,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = if (compact) 13.sp else 20.sp,
-                    lineHeight = if (compact) 16.sp else 25.sp,
-                    color = ink,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = if (compact) 4 else 5,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // O título nunca quebra no meio de uma palavra: a fonte encolhe até a palavra mais longa caber
+            // na largura e o título inteiro caber no número de linhas da capa.
+            val baseSize = if (compact) 13f else 20f
+            val lines = if (compact) 4 else 5
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val measurer = rememberTextMeasurer()
+                val widthPx = constraints.maxWidth
+                val fitted = remember(title, widthPx, compact) {
+                    fun style(size: Float) = TextStyle(
+                        fontFamily = VirgilFonts.Literata,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = size.sp,
+                        lineHeight = (size * 1.25f).sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    val words = title.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                    var size = baseSize
+                    val minSize = baseSize * 0.6f
+                    while (size > minSize) {
+                        val st = style(size)
+                        val longest = words.maxOfOrNull { measurer.measure(it, st, softWrap = false).size.width } ?: 0
+                        val fitsWord = longest <= widthPx
+                        val fitsLines = fitsWord && measurer.measure(title, st, constraints = androidx.compose.ui.unit.Constraints(maxWidth = widthPx)).lineCount <= lines
+                        if (fitsLines) break
+                        size -= 1f
+                    }
+                    style(size)
+                }
+                Text(
+                    text = title,
+                    style = fitted.copy(color = ink),
+                    maxLines = lines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (!author.isNullOrBlank()) {
                 Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                 Box(Modifier.width(24.dp).height(1.dp).background(ink.copy(alpha = 0.5f)))

@@ -56,9 +56,12 @@ fun QuietChip(label: String, selected: Boolean, modifier: Modifier = Modifier, c
 
 @Composable
 fun ChipRow(modifier: Modifier = Modifier, horizontalPadding: androidx.compose.ui.unit.Dp = Spacing.screen, content: @Composable () -> Unit) {
-    Row(
-        modifier.horizontalScroll(rememberScrollState()).padding(horizontal = horizontalPadding, vertical = Spacing.xs),
+    // Quebra em linhas em vez de rolar de lado: todas as opções ficam à vista, nenhuma escondida além da borda da tela.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) { content() }
 }
 

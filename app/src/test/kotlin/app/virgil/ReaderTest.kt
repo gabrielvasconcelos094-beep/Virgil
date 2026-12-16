@@ -100,6 +100,7 @@ class ReaderTest {
         PreferencesStore(ctx).setWordSource(app.virgil.core.model.WordTranslationSource.Ai)
         PreferencesStore(ctx).setWordTapMode(app.virgil.core.model.WordTapMode.Pronounce)
         PreferencesStore(ctx).setReadingMode(app.virgil.core.model.ReadingMode.Scroll)
+        PreferencesStore(ctx).setReaderHintSeen(true)
         db = Room.inMemoryDatabaseBuilder(ctx, VirgilDatabase::class.java).allowMainThreadQueries().build()
         files = BookFiles(tmp.newFolder("books"))
         val epub = tmp.newFile("pp.epub")
@@ -151,6 +152,30 @@ class ReaderTest {
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText(sentenceText).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun dicaDePrimeiroUsoApareceUmaVezESomeComEntendi() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(false) }
+        setContentSimple()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dica-primeiro-uso.png")
+        compose.onNodeWithText("Entendi").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Entendi").fetchSemanticsNodes().isEmpty() }
+        val seen = runBlocking { PreferencesStore(ctx).preferences.first().readerHintSeen }
+        assertThat(seen).isTrue()
+    }
+
+    @Test fun tocarNumaPalavraTambemDispensaADica() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(false) }
+        setContentSimple()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Entendi").fetchSemanticsNodes().isNotEmpty() }
+        openCard()
+        compose.waitUntil(5_000) { runBlocking { PreferencesStore(ctx).preferences.first().readerHintSeen } }
+        closeByBackgroundTap()
+        compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Entendi").fetchSemanticsNodes()).isEmpty()
     }
 
     /** Tradutor com cache próprio: o que foi traduzido fica "pronto" e a barra de tradução o mostra. */
