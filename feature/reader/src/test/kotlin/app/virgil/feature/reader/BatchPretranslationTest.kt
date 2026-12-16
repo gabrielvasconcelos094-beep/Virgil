@@ -67,47 +67,45 @@ class BatchPretranslationTest {
         assertThat(t.cache).hasSize(p.state.value.total)
     }
 
-    // 10 + 11 — aquecimento: pausa, não consulta enquanto quente, retoma só depois de esfriar
-    @Test fun aquecimentoPausaERetomaDepoisDeEsfriar() {
+    // estado crítico do Android: pausa, não consulta enquanto dura, retoma só depois da espera
+    @Test fun estadoCriticoPausaERetomaDepoisDaEspera() {
         val t = FakeTranslator(); val env = Env(); val p = runner(t, env)
         t.slow = setOf("Nobody came tonight.")
         p.start(1, 0, Language.EN_GB, doc)
         waitFor { t.started.any { it.text == "Nobody came tonight." } }
-        env.device.set { it.copy(thermalStatus = Thermal.SEVERE) }
-        waitFor { p.state.value.pause == PauseReason.Thermal }
-        assertThat(p.state.value.message()).isEqualTo("Processamento pausado para reduzir o aquecimento do dispositivo.")
+        env.device.set { it.copy(thermalStatus = Thermal.CRITICAL) }
+        waitFor { p.state.value.pause == PauseReason.ThermalCritical }
+        assertThat(p.state.value.message()).isEqualTo("O Android avisou que o aparelho está quente demais. A tradução volta sozinha quando ele sair desse estado.")
         assertThat(t.cancels.get()).isGreaterThan(0)
         val before = t.started.size
         Thread.sleep(300)
         assertThat(t.started.size).isEqualTo(before)
         t.slow = emptySet()
-        env.device.set { it.copy(thermalStatus = Thermal.LIGHT) }               // esfriou, mas ainda dentro da espera
+        env.device.set { it.copy(thermalStatus = Thermal.SEVERE) }               // saiu do crítico, mas ainda dentro da espera
         Thread.sleep(40)
         assertThat(p.state.value.phase).isEqualTo(JobPhase.Paused)
         waitFor { p.state.value.finished }                                       // depois da espera, sozinho
         assertThat(p.state.value.stats!!.thermalPauses).isEqualTo(1)
-        assertThat(p.state.value.stats!!.peakThermal).isEqualTo(Thermal.SEVERE)   // o pico que causou a pausa consta, mesmo sem nenhum item ter terminado
+        assertThat(p.state.value.stats!!.peakThermal).isEqualTo(Thermal.CRITICAL)
         assertThat(t.inferences.get()).isEqualTo(p.state.value.total)
     }
 
-    @Test fun estadoCriticoDiferenciaAMensagem() {
+    @Test fun estadoCriticoNemComeca() {
         val t = FakeTranslator(); val env = Env(); val p = runner(t, env)
-        t.slow = setOf("Nobody came tonight.")
         env.device.set { it.copy(thermalStatus = Thermal.CRITICAL) }
         p.start(1, 0, Language.EN_GB, doc)
         waitFor { p.state.value.pause == PauseReason.ThermalCritical }
-        assertThat(p.state.value.message()).isEqualTo("Seu dispositivo está aquecido. A tradução será retomada quando as condições forem adequadas.")
-        assertThat(t.started).isEmpty()                                           // nem começou
+        assertThat(t.started).isEmpty()
     }
 
-    // moderado, sem carregar: segue em ritmo reduzido, sem parar
-    @Test fun moderadoSemCarregarSegueEmRitmoReduzido() {
+    // aparelho morno (moderado/severo): segue em velocidade normal, sem pausa nenhuma
+    @Test fun aparelhoMornoSegueSemFreio() {
         val t = FakeTranslator(); val env = Env(); val p = runner(t, env)
-        env.device.set { it.copy(thermalStatus = Thermal.MODERATE) }
+        env.device.set { it.copy(thermalStatus = Thermal.SEVERE) }
         p.start(1, 0, Language.EN_GB, doc)
-        waitFor { p.state.value.throttled || p.state.value.finished }
         waitFor { p.state.value.finished }
         assertThat(p.state.value.stats!!.thermalPauses).isEqualTo(0)
+        assertThat(t.inferences.get()).isEqualTo(p.state.value.total)
     }
 
     // 7 — bateria abaixo do limite
@@ -249,23 +247,21 @@ class BatchPretranslationTest {
         assertThat(env.batch.evaluate().canWork).isFalse()                        // o lote estaria parado; o toque não é afetado
     }
 
-    // janela de leitura é a primeira a ceder
-    @Test fun janelaDeLeituraParaEmModeradoMasOLoteNao() {
+    // a janela de leitura também segue com o aparelho morno
+    @Test fun janelaDeLeituraSegueComOAparelhoMorno() {
         val t = FakeTranslator(); val env = Env()
         env.device.set { it.copy(thermalStatus = Thermal.MODERATE) }
         val p = runner(t, env)
         p.follow(1, 0, Language.EN_GB, doc, block = 0, paused = false)
-        Thread.sleep(200)
-        assertThat(t.started).isEmpty()                                           // janela nem começou
-        assertThat(env.batch.evaluate().canWork).isTrue()                         // lote segue (reduzido)
+        waitFor { t.started.isNotEmpty() }
     }
 
-    @Test fun janelaEmAndamentoCedeQuandoOAparelhoEsquenta() {
+    @Test fun janelaEmAndamentoCedeNoEstadoCritico() {
         val t = FakeTranslator(); val env = Env(); val p = runner(t, env)
         t.slow = setOf("Nobody came tonight.")
         p.follow(1, 0, Language.EN_GB, doc, block = 0, paused = false, ahead = 2)
         waitFor { t.started.any { it.text == "Nobody came tonight." } }
-        env.device.set { it.copy(thermalStatus = Thermal.MODERATE) }
+        env.device.set { it.copy(thermalStatus = Thermal.CRITICAL) }
         waitFor { t.cancels.get() > 0 }
         val n = t.started.size
         Thread.sleep(300)

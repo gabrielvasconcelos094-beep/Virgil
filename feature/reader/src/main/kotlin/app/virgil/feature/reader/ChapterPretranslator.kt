@@ -106,8 +106,6 @@ data class PretranslationState(
     /** Parágrafo do documento em tradução agora (-1 = nenhum). */
     val currentDocBlock: Int = -1,
     val pause: PauseReason? = null,
-    /** Em ritmo reduzido por aquecimento moderado. */
-    val throttled: Boolean = false,
     val errorItems: Int = 0,
     /** Falha que impede de continuar (sem modelo, modelo não carregou). */
     val error: String? = null,
@@ -282,7 +280,6 @@ class ChapterPretranslator(
                             if (done % 10 == 0) { persist(JobState.Running, done); counters.peakRss = maxOf(counters.peakRss, peakRssKb()) }
                             publish(bi)
                             finishedItem = true
-                            rest(ev.millis, ev.fromCache)
                         }
                         is TranslationEvent.Failed -> {
                             blockStates[bi] = BlockState.Pending
@@ -320,7 +317,7 @@ class ChapterPretranslator(
             }
             counters.peakRss = maxOf(counters.peakRss, peakRssKb())
             counters.batteryEnd = batchGate?.conditions()?.batteryPercent ?: -1
-            _state.update { it.copy(phase = JobPhase.Finished, pause = null, throttled = false, currentBlock = -1, stats = counters.toStats()) }
+            _state.update { it.copy(phase = JobPhase.Finished, pause = null, currentBlock = -1, stats = counters.toStats()) }
             persist(JobState.Finished, done)
         } finally {
             watcher.cancel()
@@ -336,15 +333,6 @@ class ChapterPretranslator(
     private fun sampleConditions() {
         val c = batchGate?.conditions() ?: return
         counters.peakThermal = maxOf(counters.peakThermal, c.effectiveThermal)
-    }
-
-    /** Descanso entre itens em "moderado": a mesma duração do item que acabou de rodar. O toque de pausa interrompe o descanso. */
-    private suspend fun rest(itemMs: Long, fromCache: Boolean) {
-        if (fromCache) return
-        val d = batchGate?.evaluate() as? BatchDecision.Throttle ?: run { if (_state.value.throttled) _state.update { it.copy(throttled = false) }; return }
-        _state.update { it.copy(throttled = true) }
-        withTimeoutOrNull((itemMs * d.restFactor).toLong().coerceIn(200L, 30_000L)) { manual.first { it } }
-        _state.update { it.copy(throttled = false) }
     }
 
     /**
@@ -374,7 +362,7 @@ class ChapterPretranslator(
             PauseReason.LowBattery, PauseReason.PowerSave, PauseReason.WaitingForCharger -> counters.batteryPauses++
             else -> {}
         }
-        _state.update { it.copy(phase = JobPhase.Paused, pause = now, throttled = false) }
+        _state.update { it.copy(phase = JobPhase.Paused, pause = now) }
         persist(JobState.Paused)
     }
 
@@ -418,7 +406,7 @@ class ChapterPretranslator(
         manual.value = false; manualReason = PauseReason.Manual
         inFlight.value = false
         translator.cancelBackground()
-        _state.update { it.copy(phase = JobPhase.Cancelled, pause = null, throttled = false, currentBlock = -1) }
+        _state.update { it.copy(phase = JobPhase.Cancelled, pause = null, currentBlock = -1) }
         // a linha é montada agora, com os dados deste pedido: se o leitor pedir "continuar" em seguida, o novo pedido não é afetado
         val row = rowFor(JobState.Cancelled, null)
         val dao = db?.pretranslation()

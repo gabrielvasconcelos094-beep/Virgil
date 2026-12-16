@@ -15,58 +15,33 @@ class BatchPolicyTest {
         assertThat(gov().decide(cond(Thermal.LIGHT), s, 0, true)).isEqualTo(BatchDecision.Run)
     }
 
-    @Test fun moderadoForaDaTomadaDescansaEmVezDeParar() {
-        assertThat(gov().decide(cond(Thermal.MODERATE), s, 0, true)).isEqualTo(BatchDecision.Throttle(1.0))
-    }
-
-    @Test fun moderadoNaTomadaParaPoisCargaMaisCalorEAPiorCombinacao() {
-        val d = gov().decide(cond(Thermal.MODERATE, charging = true), s, 0, true)
-        assertThat(d).isInstanceOf(BatchDecision.Pause::class.java)
-        assertThat((d as BatchDecision.Pause).reason).isEqualTo(PauseReason.Thermal)
-    }
-
-    @Test fun traducaoAFrenteSaiPrimeiroJaEmModerado() {
-        assertThat(gov(shed = true).decide(cond(Thermal.MODERATE), s, 0, true)).isInstanceOf(BatchDecision.Pause::class.java)
-        assertThat(gov(shed = false).decide(cond(Thermal.MODERATE), s, 0, true)).isInstanceOf(BatchDecision.Throttle::class.java)
-    }
-
-    @Test fun severoPausaEInterrompeOItemEmAndamento() {
-        val d = gov().decide(cond(Thermal.SEVERE), s, 0, true) as BatchDecision.Pause
-        assertThat(d.reason).isEqualTo(PauseReason.Thermal)
-        assertThat(d.stopNow).isTrue()
-    }
-
-    @Test fun criticoTemMotivoPropio() {
-        assertThat((gov().decide(cond(Thermal.CRITICAL), s, 0, true) as BatchDecision.Pause).reason).isEqualTo(PauseReason.ThermalCritical)
-        assertThat((gov().decide(cond(Thermal.EMERGENCY), s, 0, true) as BatchDecision.Pause).reason).isEqualTo(PauseReason.ThermalCritical)
-    }
-
-    @Test fun retomadaSoDepoisDeFicarFrescoPorTempoSeguido() {
-        val g = gov()
-        g.decide(cond(Thermal.SEVERE), s, 0, true)
-        // esfriou para "leve": começa a contar, ainda pausado e com a hora prevista
-        val a = g.decide(cond(Thermal.LIGHT), s, 10_000, true) as BatchDecision.Pause
-        assertThat(a.retryAtMs).isEqualTo(110_000)
-        // esquentou de novo em "moderado" no meio da espera: a contagem zera
-        assertThat(g.decide(cond(Thermal.MODERATE), s, 50_000, true)).isInstanceOf(BatchDecision.Pause::class.java)
-        assertThat((g.decide(cond(Thermal.LIGHT), s, 60_000, true) as BatchDecision.Pause).retryAtMs).isEqualTo(160_000)
-        // ainda faltam 1 ms
-        assertThat(g.decide(cond(Thermal.NONE), s, 159_999, true)).isInstanceOf(BatchDecision.Pause::class.java)
-        assertThat(g.decide(cond(Thermal.NONE), s, 160_000, true)).isEqualTo(BatchDecision.Run)
-    }
-
-    @Test fun oscilacaoEmTornoDoLimiteNaoFazPausaERetomadaEmSequencia() {
-        val g = gov()
-        var changes = 0
-        var last: BatchDecision? = null
-        var t = 0L
-        repeat(40) { i ->
-            t += 5_000
-            val d = g.decide(cond(if (i % 2 == 0) Thermal.SEVERE else Thermal.LIGHT), s, t, true)
-            if (last != null && last!!::class != d::class) changes++
-            last = d
+    @Test fun aparelhoMornoNaoFreiaNemPausa() {
+        for (t in listOf(Thermal.LIGHT, Thermal.MODERATE, Thermal.SEVERE)) {
+            assertThat(gov().decide(cond(t), s, 0, true)).isEqualTo(BatchDecision.Run)
+            assertThat(gov().decide(cond(t, charging = true), s, 0, true)).isEqualTo(BatchDecision.Run)
+            assertThat(gov(shed = true).decide(cond(t), s, 0, true)).isEqualTo(BatchDecision.Run)   // a tradução à frente também segue
         }
-        assertThat(changes).isEqualTo(0)    // ficou pausado o tempo todo
+    }
+
+    @Test fun soOEstadoCriticoDoAndroidPausa() {
+        for (t in listOf(Thermal.CRITICAL, Thermal.EMERGENCY, Thermal.SHUTDOWN)) {
+            val d = gov().decide(cond(t), s, 0, true) as BatchDecision.Pause
+            assertThat(d.reason).isEqualTo(PauseReason.ThermalCritical)
+            assertThat(d.stopNow).isTrue()
+        }
+    }
+
+    @Test fun retomadaDepoisDeSairDoCriticoPorTempoSeguido() {
+        val g = gov()
+        g.decide(cond(Thermal.CRITICAL), s, 0, true)
+        // saiu do crítico (ainda "severo"): começa a contar, ainda pausado e com a hora prevista
+        val a = g.decide(cond(Thermal.SEVERE), s, 10_000, true) as BatchDecision.Pause
+        assertThat(a.retryAtMs).isEqualTo(110_000)
+        // voltou ao crítico no meio da espera: a contagem zera
+        assertThat(g.decide(cond(Thermal.CRITICAL), s, 50_000, true)).isInstanceOf(BatchDecision.Pause::class.java)
+        assertThat((g.decide(cond(Thermal.MODERATE), s, 60_000, true) as BatchDecision.Pause).retryAtMs).isEqualTo(160_000)
+        assertThat(g.decide(cond(Thermal.MODERATE), s, 159_999, true)).isInstanceOf(BatchDecision.Pause::class.java)
+        assertThat(g.decide(cond(Thermal.MODERATE), s, 160_000, true)).isEqualTo(BatchDecision.Run)
     }
 
     @Test fun bateriaBaixaForaDaTomadaPausaComHisterese() {
@@ -106,8 +81,8 @@ class BatchPolicyTest {
         assertThat(gov().decide(a9.copy(batteryOverheat = false), s, 0, true)).isEqualTo(BatchDecision.Run)
     }
 
-    @Test fun calorTemPrioridadeSobreOutrosMotivos() {
-        val d = gov().decide(cond(Thermal.SEVERE, pct = 5, save = true), BatchSettings(onlyWhileCharging = true), 0, false) as BatchDecision.Pause
-        assertThat(d.reason).isEqualTo(PauseReason.Thermal)
+    @Test fun calorCriticoTemPrioridadeSobreOutrosMotivos() {
+        val d = gov().decide(cond(Thermal.CRITICAL, pct = 5, save = true), BatchSettings(onlyWhileCharging = true), 0, false) as BatchDecision.Pause
+        assertThat(d.reason).isEqualTo(PauseReason.ThermalCritical)
     }
 }

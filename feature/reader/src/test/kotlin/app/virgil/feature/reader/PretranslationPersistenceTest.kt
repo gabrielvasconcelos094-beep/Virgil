@@ -99,14 +99,14 @@ class PretranslationPersistenceTest {
         t.slow = setOf("Nobody came tonight.")
         p.start(bookId, 0, Language.EN_GB, doc)
         waitFor { t.started.any { it.text == "Nobody came tonight." } }
-        env.device.set { it.copy(thermalStatus = Thermal.SEVERE) }
-        waitFor { p.state.value.pause == PauseReason.Thermal }
+        env.device.set { it.copy(thermalStatus = Thermal.CRITICAL) }
+        waitFor { p.state.value.pause == PauseReason.ThermalCritical }
         waitFor { runBlocking { db.pretranslation().job(bookId, 0)?.state } == "Paused" }
         val row = runBlocking { db.pretranslation().job(bookId, 0)!! }
-        assertThat(row.pauseReason).isEqualTo("Thermal")
+        assertThat(row.pauseReason).isEqualTo("ThermalCritical")
         assertThat(row.manualPause).isFalse()
         assertThat(row.thermalPauses).isEqualTo(1)
-        assertThat(row.peakThermal).isEqualTo(Thermal.SEVERE)
+        assertThat(row.peakThermal).isEqualTo(Thermal.CRITICAL)
         // reiniciar o app com a tarefa pausada por calor: continua oferecida, não rodando
         val p2 = runner(t, Env(), newScope())
         runBlocking { p2.inspect(bookId, 0, Language.EN_GB, doc) }
