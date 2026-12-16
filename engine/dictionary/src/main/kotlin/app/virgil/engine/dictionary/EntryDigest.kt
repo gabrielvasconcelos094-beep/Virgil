@@ -34,9 +34,10 @@ class EntryDigest(val full: EntryView, val compact: EntryView, val summary: List
 object EntryAnalyzer {
     private val numberStart = Regex("""^\d+\s""")
 
-    fun analyze(rt: RichText, translating: Boolean): EntryDigest? {
+    fun analyze(rt: RichText, translating: Boolean, targetKnown: Boolean = true): EntryDigest? {
         if (!translating || rt.text.isBlank()) return null
         val marked = rt.spans.any { it.style == RichText.Style.Lang }
+        if (!marked && !targetKnown) return null
         val glosses = ArrayList<Gloss>()
         val examples = ArrayList<IntRange>()           // [início, fim) como IntRange(início, fim - 1)
         var pos: String? = null

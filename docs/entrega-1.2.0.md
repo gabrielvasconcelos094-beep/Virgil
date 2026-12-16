@@ -18,7 +18,8 @@ A análise roda na hora da consulta, sobre o texto do verbete já guardado. Os d
 
 - **Com marca de idioma** (inglês, francês, espanhol): a tradução é o trecho marcado como português; o exemplo começa num itálico terminado em ":".
 - **Sem marca** (alemão): a tradução é o texto simples entre vírgulas e ponto e vírgula, sem gênero, rótulos e grupos entre parênteses ou colchetes; o exemplo é o trecho em negrito e itálico com a sua tradução.
-- **Dicionário monolíngue** (idioma de entrada igual ao de saída, como o Grande Dicionário da Língua Portuguesa): não é analisado e aparece como sempre. Não há tradução para destacar.
+- **Dicionário monolíngue** (idioma de entrada igual ao de saída, como o Grande Dicionário da Língua Portuguesa): não é analisado e aparece como sempre. Conferido no arquivo real: entrada e saída são português (22) e **0 dos 119.865 verbetes** foram analisados.
+- **Idioma de saída ausente no arquivo** (o EPUB de espanhol traz 0): só se analisa verbete cujas traduções vêm marcadas. Assim, um dicionário de definições sem essa informação não tem o texto cortado em vírgulas e tratado como tradução.
 
 ## Correção: o dicionário de espanhol em EPUB não importava
 O EPUB Porto de Espanhol-Português é uma conversão do Calibre, sem a marcação `idx:entry` do Kindle, e a importação terminava com a mensagem de que o arquivo "não tem a marcação de dicionário do Kindle". Agora o Virgil reconhece esse formato (verbete = bloco que começa com a palavra-chave em negrito; negrito, itálico e versalete lidos da folha de estilos) e importa. Verificado nos 28.814 verbetes do arquivo.
@@ -35,8 +36,9 @@ O EPUB Porto de Espanhol-Português é uma conversão do Calibre, sem a marcaç�
 "Reconhecida" quer dizer que a análise achou pelo menos uma tradução no verbete. Os poucos verbetes sem tradução reconhecida aparecem como vinham. **Isto mede a cobertura, não a exatidão de cada trecho**: a exatidão foi conferida por amostras lidas à mão, e os casos mais difíceis (alemão, onde a tradução não tem marca) ainda podem trazer um trecho de gênero ou de complemento junto da tradução.
 
 ## Limites
+- O EPUB de espanhol convertido não traz tabela de flexões nem referências cruzadas: tocar em formas como "dijo" ou "nubes" depende da forma base deduzida (ou não acha nada), e as remissões do verbete viram texto simples.
 - O destaque depende de a IA e o dicionário usarem a mesma palavra. Quando a IA parafraseia, nada é destacado.
-- Não há aparelho aqui: os testes de tela são no computador (Robolectric). A altura do cartão foi conferida nas imagens geradas; o cartão já rola quando passa de 300 dp.
+- Não há aparelho aqui: os testes de tela são no computador (Robolectric). A altura do cartão foi conferida só no modo de rolagem (imagens geradas); o modo Página não foi capturado. O cartão rola quando passa de 300 dp.
 - Sem modelo de IA instalado não há tradução em contexto, então não há o que destacar (o resumo e a ocultação dos exemplos funcionam do mesmo jeito).
 
 ## Opções que não foram feitas (decisão sua)
@@ -44,6 +46,6 @@ O EPUB Porto de Espanhol-Português é uma conversão do Calibre, sem a marcaç�
 - Mandar as traduções do dicionário ao modelo como dica. Mudaria o texto enviado ao modelo e invalidaria as traduções de capítulo já feitas.
 
 ## Verificação (no computador)
-Testes novos: análise de verbetes (17), EPUB convertido e dicionário de definições (2), cartão com resumo, destaque e exemplos sob demanda (1, com imagens em `app/build/outputs/roborazzi`, feitas com verbete sintético), cobertura nos arquivos reais (opcional, com variável de ambiente).
+Testes novos: análise de verbetes (18), EPUB convertido e dicionários de definições (3), cartão com resumo, destaque e exemplos sob demanda (1, com imagens em `app/build/outputs/roborazzi`, feitas com verbete sintético), cobertura nos arquivos reais (opcional, com variável de ambiente).
 
-Suíte completa (22 módulos): **352 testes, 0 falhas** (18 ignorados: são os que dependem dos seus arquivos reais). APK: `dist/Virgil-1.2.0.apk` (não versionado), versionCode 19, SHA-256 `2cd81fb4ecfe15be759fe09587cae835abfbc645b10ec473bab4a0ea930b6513`. Nada foi medido num celular.
+Suíte completa (22 módulos): **354 testes, 0 falhas** (17 ignorados: dependem dos seus arquivos reais, que só entram por variável de ambiente). APK: `dist/Virgil-1.2.0.apk` (não versionado), versionCode 19, SHA-256 `9ce42a534da9d85e4d0d114f8bdba1b101a80f98148e3a7c565707ee6c0ba70d`. Nada foi medido num celular.

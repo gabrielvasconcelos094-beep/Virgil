@@ -27,8 +27,8 @@ class CalibreEpubTest {
         <p>Prefácio sem verbete.</p>
     """
 
-    private fun epub(): File {
-        val out = File(tmp.root, "calibre.epub")
+    private fun epub(body: String = this.body, name: String = "calibre.epub"): File {
+        val out = File(tmp.root, name)
         ZipOutputStream(out.outputStream()).use { z ->
             fun put(name: String, data: String) { z.putNextEntry(ZipEntry(name)); z.write(data.toByteArray()); z.closeEntry() }
             put("mimetype", "application/epub+zip")
@@ -71,5 +71,18 @@ class CalibreEpubTest {
         val hit = lib.lookup(Language.EN_GB, "tide").single()
         assertFalse(hit.translating)
         assertEquals(null, EntryAnalyzer.analyze(hit.body, hit.translating))
+    }
+
+    @Test fun epubMonolingueSemIdiomaDeSaidaNaoViraTraducao() = runBlocking {
+        val lib = DictionaryLibrary(tmp.newFolder("d3"), tmp.newFolder("c3"))
+        val f = epub(
+            """<div class="calibre1"><span class="c"><span class="calibre2"><span class="bold">nube</span></span></span> <span class="italic">s.f.</span> masa de vapor de agua, condensada, que flota en la atmósfera, y puede cubrir el cielo</div>""",
+            "mono.epub",
+        )
+        lib.import("mono.epub") { f.inputStream() }
+        assertTrue(lib.importState.value.toString(), lib.importState.value is ImportState.Done)
+        val hit = lib.lookup(Language.ES, "nube").single()
+        assertFalse(hit.targetKnown)
+        assertEquals(null, EntryAnalyzer.analyze(hit.body, hit.translating, hit.targetKnown))
     }
 }

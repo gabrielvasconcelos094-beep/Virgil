@@ -2,6 +2,7 @@ package app.virgil.engine.dictionary
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +42,13 @@ class EntryDigestTest {
 
     @Test fun naoBilingueNaoEhAnalisado() {
         assertNull("dicionário de definições fica como veio", digest(marked, translating = false))
+    }
+
+    @Test fun semIdiomaDeSaidaSoAnalisaTraducaoMarcada() {
+        val definicao = """<div><b>tide</b> ■ <i>n.</i> the rise and fall of the sea, caused by the moon; a current</div>"""
+        assertNull("monolíngue sem idioma de saída não é cortado em vírgulas", EntryAnalyzer.analyze(EntryHtml.parse(definicao), translating = true, targetKnown = false))
+        assertNotNull("com traduções marcadas continua valendo", EntryAnalyzer.analyze(EntryHtml.parse(marked), translating = true, targetKnown = false))
+        assertNotNull("com o idioma de saída conhecido, o perfil sem marcas vale", EntryAnalyzer.analyze(EntryHtml.parse(definicao), translating = true, targetKnown = true))
     }
 
     @Test fun semTraducaoReconhecidaNaoEhAnalisado() {

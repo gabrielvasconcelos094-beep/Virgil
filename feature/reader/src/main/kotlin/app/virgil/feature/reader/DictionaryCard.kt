@@ -85,7 +85,7 @@ internal fun DictionaryBlock(
             val gloss = Virgil.colors.primary
             val density = LocalDensity.current
             // traduções x exemplos: só dicionários bilíngues; os de definições e os verbetes sem tradução reconhecida ficam como vieram
-            val digest = remember(hit) { EntryAnalyzer.analyze(hit.body, hit.translating) }
+            val digest = remember(hit) { EntryAnalyzer.analyze(hit.body, hit.translating, hit.targetKnown) }
             var showAll by rememberSaveable(hit.dictionaryId, hit.headword) { mutableStateOf(false) }
             val view = digest?.let { if (showAll || !it.examplesHidden) it.full else it.compact }
             val matched = remember(view, contextual) { view?.let { EntryAnalyzer.matching(it.glosses, contextual) }.orEmpty() }

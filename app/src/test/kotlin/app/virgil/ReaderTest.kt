@@ -549,7 +549,7 @@ class ReaderTest {
             }
         }
         val lib = miniLibrary(
-            "<b>reply</b> ■ <i>v.</i><br/><b>1</b> <span lang=\"pt\">responder</span>; <span lang=\"pt\">retrucar</span> ♦ <i>she did not reply:</i> <span lang=\"pt\">ela não retrucou nada</span>" +
+            "■ <i>v.</i><br/><b>1</b> <span lang=\"pt\">responder</span>; <span lang=\"pt\">retrucar</span> ♦ <i>she did not reply:</i> <span lang=\"pt\">ela não retrucou nada</span>" +
                 "<br/><b>2</b> <span lang=\"pt\">replicar</span><br/>■ <i>n.</i> <span lang=\"pt\">resposta</span>",
         )
         compose.setContent {

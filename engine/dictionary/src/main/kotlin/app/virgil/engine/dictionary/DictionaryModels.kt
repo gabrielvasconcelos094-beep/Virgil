@@ -29,6 +29,8 @@ data class DictionaryHit(
     val approximate: Boolean = false,
     /** Dicionário bilíngue (idioma de saída diferente do de entrada): só nele há traduções para destacar. Os de definições ficam como vieram. */
     val translating: Boolean = false,
+    /** O idioma de saída consta no arquivo. Sem ele (0), só se analisa o verbete cujas traduções vêm marcadas: não dá para presumir que o texto simples seja tradução. */
+    val targetKnown: Boolean = true,
 )
 
 sealed interface ImportState {
