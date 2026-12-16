@@ -89,11 +89,11 @@ class BatchPolicyTest {
         assertThat(gov().decide(cond(save = true, charging = true), s, 0, true)).isEqualTo(BatchDecision.Run)
     }
 
-    @Test fun soCarregandoEsperaOCarregadorSoParaLote() {
+    @Test fun soCarregandoEsperaOCarregadorNoLoteENaJanela() {
         val only = BatchSettings(onlyWhileCharging = true)
         assertThat((gov().decide(cond(), only, 0, true) as BatchDecision.Pause).reason).isEqualTo(PauseReason.WaitingForCharger)
         assertThat(gov().decide(cond(charging = true), only, 0, true)).isEqualTo(BatchDecision.Run)
-        assertThat(gov(shed = true).decide(cond(), only, 0, true)).isEqualTo(BatchDecision.Run)   // a janela de leitura não é lote
+        assertThat((gov(shed = true).decide(cond(), only, 0, true) as BatchDecision.Pause).reason).isEqualTo(PauseReason.WaitingForCharger)   // a janela é o maior consumo contínuo: também espera
     }
 
     @Test fun appEmSegundoPlanoPausa() {

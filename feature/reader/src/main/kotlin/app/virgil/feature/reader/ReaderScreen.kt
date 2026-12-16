@@ -585,7 +585,12 @@ private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: 
                 p.start(bookId, state.chapterIndex, language, doc, from)
             }
         }
-        if (mine && st.running) {
+        if (!mine && st.running) {
+            val where = if (st.bookId == bookId) "o capítulo ${st.chapterIndex + 1}" else "outro livro"
+            Text("A tradução de $where está em andamento. Pause ou cancele para traduzir este capítulo.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
+            st.message()?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary) }
+        }
+        if (st.running) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 val manuallyPaused = st.phase == JobPhase.Paused && (st.pause == PauseReason.Manual || st.pause == PauseReason.ModelUnavailable)
                 if (manuallyPaused) TonalButton("Retomar", onClick = p::resume, compact = true)

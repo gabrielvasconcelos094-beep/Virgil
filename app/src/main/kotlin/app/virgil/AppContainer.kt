@@ -64,7 +64,11 @@ class AppContainer(context: Context) {
         (appContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
             private var started = 0
             override fun onActivityStarted(activity: android.app.Activity) { started++; flow.value = true }
-            override fun onActivityStopped(activity: android.app.Activity) { started = (started - 1).coerceAtLeast(0); flow.value = started > 0 }
+            // girar a tela recria a atividade (stop + start): isso não é ir para o segundo plano
+            override fun onActivityStopped(activity: android.app.Activity) {
+                started = (started - 1).coerceAtLeast(0)
+                if (!activity.isChangingConfigurations) flow.value = started > 0
+            }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
             override fun onActivityResumed(activity: android.app.Activity) {}
             override fun onActivityPaused(activity: android.app.Activity) {}

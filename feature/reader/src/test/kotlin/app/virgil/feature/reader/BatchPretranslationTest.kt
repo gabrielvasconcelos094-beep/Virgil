@@ -86,7 +86,7 @@ class BatchPretranslationTest {
         assertThat(p.state.value.phase).isEqualTo(JobPhase.Paused)
         waitFor { p.state.value.finished }                                       // depois da espera, sozinho
         assertThat(p.state.value.stats!!.thermalPauses).isEqualTo(1)
-        assertThat(p.state.value.stats!!.peakThermal).isAtLeast(Thermal.NONE)
+        assertThat(p.state.value.stats!!.peakThermal).isEqualTo(Thermal.SEVERE)   // o pico que causou a pausa consta, mesmo sem nenhum item ter terminado
         assertThat(t.inferences.get()).isEqualTo(p.state.value.total)
     }
 
@@ -270,6 +270,15 @@ class BatchPretranslationTest {
         val n = t.started.size
         Thread.sleep(300)
         assertThat(t.started.size).isEqualTo(n)
+    }
+
+    @Test fun soCarregandoTambemSeguraATraducaoAFrente() {
+        val t = FakeTranslator()
+        val env = Env(settings = kotlinx.coroutines.flow.MutableStateFlow(BatchSettings(onlyWhileCharging = true)))
+        val p = runner(t, env)
+        p.follow(1, 0, Language.EN_GB, doc, block = 0, paused = false)
+        Thread.sleep(200)
+        assertThat(t.started).isEmpty()
     }
 
     // 15 — janela cede quando o capítulo todo é pedido

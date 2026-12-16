@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -328,11 +329,13 @@ class ChapterPretranslator(
      */
     private suspend fun awaitRunnable() {
         val gate = batchGate
+        sampleConditions()
         if (!manual.value && (gate == null || gate.evaluate().canWork)) { if (_state.value.pause != null) clearPause(); return }
         val decisions: Flow<BatchDecision> = gate?.decisions ?: flowOf(BatchDecision.Run)
         var last: PauseReason? = _state.value.pause
         combine(manual, decisions) { m, d -> m to d }
             .onEach { (m, d) ->
+                sampleConditions()
                 val reason = if (m) manualReason else (d as? BatchDecision.Pause)?.reason
                 if (reason != last) { onPauseChanged(last, reason); last = reason }
             }
@@ -340,6 +343,7 @@ class ChapterPretranslator(
     }
 
     private suspend fun onPauseChanged(prev: PauseReason?, now: PauseReason?) {
+        sampleConditions()          // o pico que causou a pausa precisa constar: nenhum item termina enquanto está parado
         if (now == null) { clearPause(); return }
         if (prev == null) when (now) {
             PauseReason.Thermal, PauseReason.ThermalCritical -> counters.thermalPauses++
@@ -391,7 +395,10 @@ class ChapterPretranslator(
         inFlight.value = false
         translator.cancelBackground()
         _state.update { it.copy(phase = JobPhase.Cancelled, pause = null, throttled = false, currentBlock = -1) }
-        scope.launch { withContext(NonCancellable) { persist(JobState.Cancelled) } }
+        // a linha é montada agora, com os dados deste pedido: se o leitor pedir "continuar" em seguida, o novo pedido não é afetado
+        val row = rowFor(JobState.Cancelled, null)
+        val dao = db?.pretranslation()
+        if (row != null && dao != null) scope.launch { withContext(NonCancellable) { runCatching { dao.update(row) } } }
     }
 
     // ------------------------------------------------------------------ persistência
@@ -408,11 +415,10 @@ class ChapterPretranslator(
         }.getOrNull()
     }
 
-    private suspend fun persist(state: JobState, done: Int? = null) {
-        val dao = db?.pretranslation() ?: return
-        val row = jobRow ?: return
+    private fun rowFor(state: JobState, done: Int?): PretranslationJobEntity? {
+        val row = jobRow ?: return null
         val st = _state.value
-        val updated = row.copy(
+        return row.copy(
             state = state.name,
             pauseReason = if (state == JobState.Paused) st.pause?.name else null,
             manualPause = manual.value,
@@ -422,6 +428,11 @@ class ChapterPretranslator(
             batteryPauses = counters.batteryPauses, peakThermal = counters.peakThermal,
             batteryEnd = if (state == JobState.Finished) counters.batteryEnd else row.batteryEnd, peakRssKb = counters.peakRss,
         )
+    }
+
+    private suspend fun persist(state: JobState, done: Int? = null) {
+        val dao = db?.pretranslation() ?: return
+        val updated = rowFor(state, done) ?: return
         jobRow = updated
         runCatching { dao.update(updated) }
     }
@@ -466,14 +477,14 @@ class ChapterPretranslator(
      * Janela que acompanha a leitura: mantém traduzidos o bloco atual e os [ahead] seguintes (frases e palavras). É trabalho
      * especulativo (a maior parte nunca será tocada), então é o primeiro a parar: com o aparelho em "moderado" ou pior, bateria
      * baixa, economia de energia ou app em segundo plano ela não roda e interrompe o item em andamento; volta sozinha quando
-     * a tela repete a checagem (uma leitura em memória, sem consultar o aparelho). O que já está no cache volta na hora.
+     * a tela repete a checagem (a leitura do aparelho é refeita a cada 3 s, no máximo). O que já está no cache volta na hora.
      * [paused] (cartão de consulta aberto) cancela o trabalho em andamento para o toque não esperar na fila.
      */
     fun follow(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, block: Int, paused: Boolean, ahead: Int = 3) {
         if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return
-        if (followGate?.evaluate()?.canWork == false) {
+        if (!followAllowed()) {
             if (windowJob?.isActive == true) { windowJob?.cancel(); translator.cancelBackground() }
             windowKey = null
             return
@@ -507,11 +518,23 @@ class ChapterPretranslator(
 
     fun stopFollowing() { windowJob?.cancel(); windowKey = null }
 
+    private var followCheckedAt = 0L
+    private var followOk = true
+
+    /** A tela repete [follow] a cada 1,5 s; a leitura do aparelho (serviços de energia e bateria) é refeita no máximo a cada 3 s. */
+    private fun followAllowed(): Boolean {
+        val gate = followGate ?: return true
+        val now = clock()
+        if (now - followCheckedAt >= FOLLOW_CHECK_MS) { followCheckedAt = now; followOk = gate.evaluate().canWork }
+        return followOk
+    }
+
     private fun <T> MutableStateFlow<T>.update(block: (T) -> T) { while (true) { val v = value; if (compareAndSet(v, block(v))) return } }
     private fun MutableStateFlow<PretranslationState>.setPhase(p: JobPhase) = update { it.copy(phase = p) }
 
     companion object {
         private const val MAX_TAP_INTERRUPTIONS = 40
+        private const val FOLLOW_CHECK_MS = 3_000L
     }
 }
 

@@ -106,6 +106,7 @@ class PretranslationPersistenceTest {
         assertThat(row.pauseReason).isEqualTo("Thermal")
         assertThat(row.manualPause).isFalse()
         assertThat(row.thermalPauses).isEqualTo(1)
+        assertThat(row.peakThermal).isEqualTo(Thermal.SEVERE)
         // reiniciar o app com a tarefa pausada por calor: continua oferecida, não rodando
         val p2 = runner(t, Env(), newScope())
         runBlocking { p2.inspect(bookId, 0, Language.EN_GB, doc) }
@@ -140,5 +141,21 @@ class PretranslationPersistenceTest {
         assertThat(row.peakRssKb).isEqualTo(77)
         assertThat(row.batteryStart).isEqualTo(80)
         assertThat(row.doneItems).isEqualTo(row.totalItems)
+    }
+
+    /** Cancelar e pedir "continuar" logo em seguida: a linha gravada do novo pedido não pode ficar como "Cancelled". */
+    @Test fun cancelarEContinuarNaMesmaHoraTerminaComoConcluido() {
+        val t = FakeTranslator(); val env = Env(); val p = runner(t, env)
+        t.slow = setOf("Nobody came tonight.")
+        p.start(bookId, 0, Language.EN_GB, doc)
+        waitFor { t.started.any { it.text == "Nobody came tonight." } }
+        p.cancel()
+        t.slow = emptySet()
+        p.start(bookId, 0, Language.EN_GB, doc)
+        waitFor { p.state.value.finished }
+        Thread.sleep(200)                                           // dá tempo de qualquer gravação atrasada do cancelamento
+        assertThat(runBlocking { db.pretranslation().job(bookId, 0)!!.state }).isEqualTo("Finished")
+        assertThat(t.inferences.get()).isEqualTo(p.state.value.total)
+        assertThat(t.maxConcurrent).isEqualTo(1)
     }
 }

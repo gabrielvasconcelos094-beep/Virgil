@@ -30,7 +30,7 @@ data class DeviceConditions(
     val effectiveThermal: Int get() = maxOf(thermalStatus, if (batteryOverheat) Thermal.SEVERE else Thermal.NONE)
 }
 
-/** O que o leitor escolheu para tarefas grandes de IA. */
+/** O que o leitor escolheu para tarefas grandes de IA (capítulo pedido e tradução à frente). */
 data class BatchSettings(
     val onlyWhileCharging: Boolean = false,
     /** Abaixo disto, fora da tomada, o trabalho espera. */
@@ -114,7 +114,7 @@ class BatchGovernor(
         if (batteryPaused) return BatchDecision.Pause(PauseReason.LowBattery, stopNow = true)
 
         if (c.powerSave && !c.charging) return BatchDecision.Pause(PauseReason.PowerSave, stopNow = true)
-        if (!sheddable && s.onlyWhileCharging && !c.charging) return BatchDecision.Pause(PauseReason.WaitingForCharger, stopNow = true)
+        if (s.onlyWhileCharging && !c.charging) return BatchDecision.Pause(PauseReason.WaitingForCharger, stopNow = true)
         if (!appActive) return BatchDecision.Pause(PauseReason.AppInBackground, stopNow = true)
 
         return if (t >= Thermal.MODERATE) BatchDecision.Throttle(1.0) else BatchDecision.Run
