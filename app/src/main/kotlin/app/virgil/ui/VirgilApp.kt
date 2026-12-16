@@ -210,7 +210,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     onBack = { nav.popBackStack() },
                     onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                     onBookDetails = { nav.navigate(BookDetailsDest(dest.bookId)) },
-                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }) },
+                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }, onOpenVoices = { nav.navigate(SpeechDest) }) },
                 )
             }
             composable<BookDetailsDest> { entry ->
@@ -237,7 +237,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     bookId = d.bookId, mode = app.virgil.feature.reader.StudyMode.valueOf(d.mode), startChapter = d.chapter.takeIf { it >= 0 }, startOffset = d.offset.takeIf { d.chapter >= 0 },
                     store = container.bookStore, vocabulary = container.vocabulary, preferences = container.preferences,
                     translator = container.translator, speech = container.speech, ipa = container.ipa, dictionary = container.dictionaries,
-                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }) },
+                    audio = remember(container) { app.virgil.feature.reader.ReaderAudio(container.audioStore, container.audioPlayer, container.voices, onOpenModels = { nav.navigate(TranslationDest) }, onOpenVoices = { nav.navigate(SpeechDest) }) },
                     onClose = { nav.popBackStack() }, onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                     onSwitchMode = { mode, c, o -> switchMode(d.bookId, mode, c, o, fromStudy = true) },
                 )

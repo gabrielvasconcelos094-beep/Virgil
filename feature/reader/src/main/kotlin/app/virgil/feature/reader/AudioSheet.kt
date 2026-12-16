@@ -60,7 +60,12 @@ class ReaderAudio(
     val player: ChapterAudioPlayer,
     val voices: VoiceStore,
     val onOpenModels: () -> Unit,
+    /** Abre a tela de voz por idioma (Configurações → Voz e transcrição fonética). */
+    val onOpenVoices: () -> Unit = {},
 )
+
+private fun voiceLabel(engine: AudioEngine, voiceId: String) =
+    if (engine == AudioEngine.Neural) "voz neural (IA)" else voiceId.ifBlank { "voz do sistema" }
 
 private fun size(bytes: Long) = String.format(Locale.forLanguageTag("pt-BR"), "%.1f MB", bytes / 1e6)
 private fun clock(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
@@ -86,6 +91,10 @@ internal fun AudioSheet(
     onReadAloud: () -> Unit,
     onStopReadAloud: () -> Unit,
     onInstallVoice: () -> Unit,
+    /** Voz neural é a escolhida para este idioma (Configurações). */
+    preferNeural: Boolean = false,
+    /** Nome real da voz do sistema que seria usada agora; serve para detectar áudios gerados com outra voz. */
+    systemVoice: String? = null,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Spacing.xl)) {
         Text("Áudio", style = MaterialTheme.typography.titleLarge, color = Virgil.colors.textPrimary, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm))
@@ -141,9 +150,20 @@ internal fun AudioSheet(
         }
 
         val neuralVoice = VoiceCatalog.forLanguage(language)
-        AudioEngine.entries.forEach { engine ->
+        val chosen = if (preferNeural && neuralVoice != null) AudioEngine.Neural else AudioEngine.System
+        Row(Modifier.fillMaxWidth().padding(start = Spacing.screen, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Voz escolhida para ${language.displayNamePt.substringBefore(" (")}: " + if (chosen == AudioEngine.Neural) "neural (IA)" else "voz do sistema",
+                style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = audio.onOpenVoices) { Text("Trocar") }
+        }
+        val ordered = AudioEngine.entries.sortedBy { if (it == chosen) 0 else 1 }
+        ordered.forEach { engine ->
             val file = files.firstOrNull { it.chapterIndex == chapterIndex && it.engine == engine.id }
             val job = jobs.firstOrNull { it.bookId == bookId && it.chapter == chapterIndex && it.engine == engine }
+            // A voz que não é a escolhida só aparece se já tem arquivo ou tarefa: nada some, mas a escolha única fica clara.
+            if (engine != chosen && file == null && job == null) return@forEach
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.sm).border(1.dp, Virgil.colors.divider, VirgilShapes.medium).padding(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -154,9 +174,14 @@ internal fun AudioSheet(
                     job != null && job.running -> JobProgress(job) { ChapterAudioWorker.cancel(context, bookId, chapterIndex, engine) }
                     file != null -> {
                         val playingThis = playback.audioId == file.id
+                        val older = engine != chosen || (engine == AudioEngine.System && systemVoice != null && file.voiceId != systemVoice)
                         Text("Pronto · ${clock(file.durationMs)} · ${size(file.sizeBytes)} · toca sem internet", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary)
+                        Text(
+                            "Gerado com: ${voiceLabel(engine, file.voiceId)}" + if (older) " — não é a voz escolhida agora. O arquivo não muda; gere de novo para usar a voz atual." else "",
+                            style = MaterialTheme.typography.bodySmall, color = if (older) Virgil.colors.textPrimary else Virgil.colors.textSecondary,
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { if (playingThis) audio.player.toggle() else audio.player.play(file.id, audio.store.file(file)) }) {
+                            IconButton(onClick = { if (playingThis) audio.player.toggle() else { onStopReadAloud(); audio.player.play(file.id, audio.store.file(file)) } }) {
                                 Icon(if (playingThis && playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playingThis && playback.playing) "Pausar" else "Tocar")
                             }
                             if (playingThis) {

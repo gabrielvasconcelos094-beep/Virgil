@@ -530,6 +530,12 @@ class ReaderViewModel(
     fun voiceAvailability(): VoiceAvailability =
         speech?.availability(opened?.language ?: Language.EN_GB) ?: VoiceAvailability.Unavailable
 
+    /** Nome real da voz do sistema que fala o idioma do livro agora (a escolhida ou a melhor automática). */
+    fun systemVoiceName(): String? {
+        val language = opened?.language ?: return null
+        return speech?.resolvedVoice(language, prefs.value?.speech?.voices?.get(language.iso639))
+    }
+
     /** Fala (ou repete) o texto selecionado no idioma do livro; tocar de novo enquanto fala interrompe. */
     fun speak() {
         val l = _state.value.lookup ?: return

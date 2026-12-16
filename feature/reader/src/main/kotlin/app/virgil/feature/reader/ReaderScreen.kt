@@ -386,7 +386,9 @@ private fun ReaderScreen(
                 audio = audio, bookId = bookId, chapterIndex = state.chapterIndex, chapterTitle = state.chapterTitle, language = state.language,
                 readingAloud = readingAloud, availability = remember(voiceReady, state.language) { vm.voiceAvailability() }, hasSystemSpeech = vm.hasSpeech, paged = paged,
                 follow = followAudio, onFollow = { followAudio = it },
-                onReadAloud = { vm.readAloud(); sheet = null; vm.hideControls() },
+                onReadAloud = { audio?.player?.stop(); vm.readAloud(); sheet = null; vm.hideControls() },
+                preferNeural = state.language?.let { it.iso639 in (appPrefs.speech.neural) } == true,
+                systemVoice = remember(voiceReady, state.language, appPrefs.speech.voices) { vm.systemVoiceName() },
                 onStopReadAloud = vm::stopReadAloud,
                 onInstallVoice = { openVoiceInstall(context) },
             )
