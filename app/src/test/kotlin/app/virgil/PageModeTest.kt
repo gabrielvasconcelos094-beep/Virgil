@@ -263,6 +263,7 @@ class PageModeTest {
         val epub = tmp.newFile("pp.epub").also { writeEpub(it) }
         val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "pp.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
         val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(true) }
         runBlocking { prefs.update { setReadingMode(ReadingMode.Page) } }
         var dark by mutableStateOf(false)
         compose.setContent {
@@ -348,6 +349,7 @@ class PageModeTest {
         val epub = tmp.newFile("bar.epub").also { writeEpub(it) }
         val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "bar.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
         val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(true) }
         runBlocking { prefs.update { setReadingMode(ReadingMode.Page); setTranslateAhead(false) } }   // sem a janela: a barra só nasce quando o teste pede
         val translator = CachingWord()
         val pre = app.virgil.feature.reader.ChapterPretranslator(translator, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
@@ -404,6 +406,7 @@ class PageModeTest {
         val epub = tmp.newFile("pp.epub").also { writeEpub(it) }
         val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "pp.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
         val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(true) }
         runBlocking { prefs.update { setReadingMode(ReadingMode.Page) } }
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {
@@ -453,6 +456,7 @@ class PageModeTest {
         val epub = tmp.newFile("pp.epub").also { writeEpub(it) }
         val bookId = runBlocking { (BookImporter(db, files, tmp.newFolder("stage")).import(StagedFile(epub, "pp.epub", "h", BookFormat.EPUB)) as ImportOutcome.Imported).bookId }
         val prefs = PreferencesRepository(PreferencesStore(ctx))
+        runBlocking { PreferencesStore(ctx).setReaderHintSeen(true) }
         runBlocking { prefs.update { setReadingMode(ReadingMode.Page) } }
         compose.setContent {
             VirgilTheme(ThemeMode.Light) {

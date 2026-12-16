@@ -54,7 +54,7 @@ class NavigationTest {
         writeEpub(epub)
         val r = BookImporter(container.database, container.bookFiles, tmp.newFolder("stage")).import(StagedFile(epub, "livro.epub", "h", BookFormat.EPUB))
         check(r is ImportOutcome.Imported)
-        container.preferences.update { setReadingMode(mode) }
+        container.preferences.update { setReadingMode(mode); setReaderHintSeen(true) }
         assertThat(container.preferences.preferences.first().readingMode).isEqualTo(mode)
     }
 

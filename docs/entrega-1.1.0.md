@@ -31,6 +31,7 @@ Capturas: `docs/design/capturas-1.1/`. As capturas foram renderizadas no computa
 - **Folha "Traduzir" mais limpa.** O resultado medido mostra os itens traduzidos e o tempo médio. As pausas só aparecem quando houve alguma.
 
 ## Verificação (no computador)
-- Suíte completa (22 módulos): todos passaram depois da correção de um teste de captura que procurava o título antigo da seção das Configurações.
-- `:app` teve 56 testes e 0 falhas na execução final, `:feature:library` 2/0, `:feature:reader` 69/0, `:engine:translation` 37/0 e `:core:model` 23/0.
+- Suíte completa depois de todas as mudanças (22 módulos): **329 testes, 0 falhas**, contados nos relatórios XML.
+- Nas execuções anteriores, o `:core:data` aparecia como "FAIL" só por causa de avisos de recurso não fechado (CloseGuard) do Robolectric; o XML dele tem 6 testes e 0 falhas.
+- A dica de primeiro uso fica marcada como vista no início dos outros testes do leitor (`PageModeTest`, `NavigationTest`), para o resultado não depender da ordem dos testes.
 - Nada foi medido num celular. O efeito real da remoção do freio sobre a temperatura e a velocidade depende do aparelho.
