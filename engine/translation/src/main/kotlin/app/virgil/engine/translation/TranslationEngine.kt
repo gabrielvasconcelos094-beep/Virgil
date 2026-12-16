@@ -181,30 +181,40 @@ class LocalTranslationEngine(
 
     override fun translate(request: TranslationRequest): Flow<TranslationEvent> = callbackFlow {
         val bg = request.background
-        val myGen = if (bg) generation.get() else generation.incrementAndGet()
-        if (!bg) session?.cancel() // a última consulta vence (o trabalho de fundo cede a vez)
         if (!bg) unloadJob?.cancel()
+        // Só vale cancelar a geração em curso (e fechar a que este pedido abriu) se ESTE pedido for ao modelo: quem acha o resultado
+        // no cache não interrompe o trabalho de fundo nem espera nada.
+        val ranModel = java.util.concurrent.atomic.AtomicBoolean(false)
+        val myGen = java.util.concurrent.atomic.AtomicLong(generation.get())
         val job = launch {
             val spec = models.installed.value
             if (spec == null) { send(TranslationEvent.Failed("Nenhum modelo de tradução instalado.")); return@launch }
             val key = cacheKey(spec, request)
             withContext(Dispatchers.IO) { cache.find(key) }?.let { hit ->
-                // Só o leitor consulta de verdade: o trabalho de fundo relê o cache o tempo todo (a janela que acompanha a leitura)
-                // e não pode gravar "uso" nem histórico a cada leitura.
-                if (!bg) {
-                    withContext(Dispatchers.IO) { cache.touch(key) }
-                    history(request, hit, true, 0)
-                } else if (request.pin && request.bookId != null) {
-                    withContext(Dispatchers.IO) { cache.pin(key, request.bookId) }
+                if (bg) {
+                    // O trabalho de fundo relê o cache o tempo todo (a janela que acompanha a leitura): não grava "uso" nem histórico.
+                    if (request.pin && request.bookId != null) withContext(Dispatchers.IO) { cache.pin(key, request.bookId) }
+                    send(TranslationEvent.Done(hit, fromCache = true, millis = 0))
+                } else {
+                    // O toque do leitor recebe a tradução na hora. Marcar o uso e registrar a consulta são gravações em disco
+                    // (cada uma é uma transação) e podiam atrasar a resposta, sobretudo com a tradução do capítulo gravando em paralelo.
+                    send(TranslationEvent.Done(hit, fromCache = true, millis = 0))
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { cache.touch(key) }
+                        runCatching { history(request, hit, true, 0) }
+                    }
                 }
-                send(TranslationEvent.Done(hit, fromCache = true, millis = 0))
                 return@launch
             }
+            val gen = if (bg) generation.get() else generation.incrementAndGet()
+            myGen.set(gen)
+            ranModel.set(true)
+            if (!bg) session?.cancel() // a última consulta vence (o trabalho de fundo cede a vez)
             send(TranslationEvent.Started)
             val started = clock()
             val outcome = lock.withLock {
-                if (generation.get() != myGen) return@withLock null // já foi substituída por outra consulta
-                withContext(inference) { runLocked(spec, request, myGen) { partial -> trySend(TranslationEvent.Partial(partial)) } }
+                if (generation.get() != gen) return@withLock null // já foi substituída por outra consulta
+                withContext(inference) { runLocked(spec, request, gen) { partial -> trySend(TranslationEvent.Partial(partial)) } }
             } ?: return@launch
             when (outcome) {
                 is Outcome.Text -> {
@@ -226,7 +236,7 @@ class LocalTranslationEngine(
         job.invokeOnCompletion { close() }
         awaitClose {
             // O coletor desistiu (outra palavra tocada, cartão fechado): interrompe a geração.
-            if (!bg && generation.get() == myGen) session?.cancel()
+            if (!bg && ranModel.get() && generation.get() == myGen.get()) session?.cancel()
             job.cancel()
         }
     }

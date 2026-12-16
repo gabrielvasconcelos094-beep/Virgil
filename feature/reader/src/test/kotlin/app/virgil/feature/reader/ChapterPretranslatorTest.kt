@@ -92,6 +92,34 @@ class ChapterPretranslatorTest {
         }
     }
 
+    /** A palavra que o toque escolhe (wordAt, em qualquer letra dela) é exatamente uma das que o plano do capítulo traduz. */
+    @Test fun apalavraTocadaEAMesmaQueOPlanoTraduz() {
+        val amostras = mapOf(
+            Language.EN_GB to "“Oh! Single again,” she said. Mr. Brown didn’t answer; he left at 5 p.m. It was well-known (so they said) that Bennet’s wife—Mrs. Bennet—was ill.",
+            Language.FR to "« Qu’est-ce que c’est ? » dit-il. L’homme s’est levé. Il n’a rien répondu. Aujourd’hui, peut-être; c’était là.",
+            Language.DE to "Er sagte: „Das ist gut.“ Dann ging er nach Hause. Es war spät. Geh’s nicht so schnell!",
+            Language.ES to "—¿Dónde estás? —preguntó él. No lo sé. Quizá mañana. Dímelo ya.",
+            Language.IT to "L’uomo disse: «Non lo so». Poi uscì. Era tardi. Dov’è l’amico? Dammelo.",
+        )
+        val falhas = ArrayList<String>()
+        for ((lang, texto) in amostras) {
+            val d = ChapterDoc(0, "T", listOf(Block(BlockType.Paragraph, 0, texto)))
+            val plano = ChapterPretranslator(Fake(), CoroutineScope(Dispatchers.Default)).plan(1, 0, lang, d, 0)
+                .map { it.request }.filter { it.kind == SelectionKind.Word }.map { it.text to it.context }.toSet()
+            val seg = app.virgil.core.text.TextSegmenter(lang)
+            for (w in seg.words(texto)) {
+                val palavra = texto.substring(w.first, w.last + 1)
+                if (palavra.count { it.isLetter() } < 3) continue
+                for (off in w.filter { texto[it].isLetter() }) {
+                    val tocada = seg.wordAt(texto, off)?.let { texto.substring(it.first, it.last + 1) }
+                    val ctx = seg.sentenceAround(texto, off, off + 1).let { texto.substring(it.first, it.last + 1) }
+                    if (tocada == null || (tocada to ctx) !in plano) falhas += "$lang '$palavra' offset $off -> '$tocada'"
+                }
+            }
+        }
+        assertThat(falhas).isEmpty()
+    }
+
     @Test fun comecaDoBlocoPedidoEUmErroNaoParaOCapitulo() {
         val t = Fake(fail = "late"); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
         p.start(1, 0, Language.EN_GB, doc, fromBlock = 1)

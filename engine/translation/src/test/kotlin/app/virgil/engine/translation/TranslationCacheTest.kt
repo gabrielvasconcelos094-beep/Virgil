@@ -9,6 +9,8 @@ import app.virgil.core.model.Language
 import app.virgil.core.model.SelectionKind
 import app.virgil.core.modelpack.sha256Hex
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -44,6 +46,24 @@ class TranslationCacheTest {
         assertThat(cache.store(entry(4), deferred = true)).isTrue()                  // a quinta enche a fila: uma transação com as cinco
         assertThat(db.translationCache().observeSize().first()).isEqualTo(5)
         assertThat(cache.pendingCount()).isEqualTo(0)
+    }
+
+    @Test fun `quem procura um resultado o acha mesmo com gravacoes e esvaziamentos acontecendo ao mesmo tempo`() = runBlocking {
+        val cache = TranslationCache(db, clock = { 1L }, flushEvery = 7)
+        val misses = java.util.concurrent.atomic.AtomicInteger()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val writers = (0 until 300).map { i ->
+                async {
+                    cache.store(entry(i), deferred = i % 3 != 0)
+                    if (cache.find("k$i") != "r$i") misses.incrementAndGet()     // acabou de ser guardado: nunca pode "sumir" no meio da gravação
+                    if (i % 25 == 0) cache.flush()
+                }
+            }
+            writers.forEach { it.await() }
+        }
+        cache.flush()
+        assertThat(misses.get()).isEqualTo(0)
+        assertThat(db.translationCache().observeSize().first()).isEqualTo(300)
     }
 
     @Test fun `resultado pedido pelo leitor vai ao disco na hora e leva a fila junto`() = runBlocking {
@@ -138,6 +158,8 @@ class TranslationCacheTest {
         val engine = engineWith(fg, "brilhante")
         val hit = withTimeout(5_000) { engine.translate(fg).toList().filterIsInstance<TranslationEvent.Done>().single() }
         assertThat(hit.text).isEqualTo("brilhante"); assertThat(hit.fromCache).isTrue()
+        // O uso e a consulta são gravados depois de a resposta sair (para o toque não esperar o disco): espera-se a gravação.
+        withTimeout(5_000) { while (db.vocabulary().observeLookupCount().first() < 1 || db.translationCache().get(LocalTranslationEngine.cacheKey(spec, fg))!!.hitCount < 1) delay(20) }
         assertThat(db.vocabulary().observeLookupCount().first()).isEqualTo(1)
         assertThat(db.translationCache().get(LocalTranslationEngine.cacheKey(spec, fg))!!.hitCount).isEqualTo(1)
 

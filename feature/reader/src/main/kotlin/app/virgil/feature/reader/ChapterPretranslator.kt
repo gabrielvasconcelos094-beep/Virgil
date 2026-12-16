@@ -171,7 +171,9 @@ class ChapterPretranslator(
                 val sentence = b.text.substring(r.first, r.last + 1)
                 out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex, background = true, pin = pin), bi)
                 for (w in seg.words(sentence)) {
-                    val word = sentence.substring(w.first, w.last + 1)
+                    // A palavra que o toque escolhe (wordAt) é a que vale: em "est-ce" o toque dá a forma inteira e a lista de palavras a parte.
+                    val tapped = seg.wordAt(sentence, w.first) ?: w
+                    val word = sentence.substring(tapped.first, tapped.last + 1)
                     if (word.count { it.isLetter() } < 3) continue
                     out += Item(TranslationRequest(SelectionKind.Word, language, word, sentence, bookId, chapterIndex, background = true, pin = pin), bi)
                 }

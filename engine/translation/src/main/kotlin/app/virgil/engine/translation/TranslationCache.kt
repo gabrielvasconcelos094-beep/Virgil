@@ -24,13 +24,18 @@ internal class TranslationCache(
     private val flushEvery: Int = 20,
     private val trimEvery: Int = 400,
 ) {
+    /** Protege só as duas filas em memória (operações curtas): quem lê um resultado nunca espera uma gravação em disco. */
     private val mutex = Mutex()
+    /** Serializa as gravações no disco (uma transação por vez). */
+    private val writeLock = Mutex()
     private val pending = LinkedHashMap<String, TranslationCacheEntity>()
+    /** Lote já retirado da fila e em gravação: continua visível para quem procura até chegar ao disco. */
+    private val writing = LinkedHashMap<String, TranslationCacheEntity>()
     private var putsSinceTrim = 0
 
-    /** Resultado guardado para [key] (da fila ainda não gravada ou do banco), ou nulo. */
+    /** Resultado guardado para [key] (da fila ainda não gravada, do lote em gravação ou do banco), ou nulo. */
     suspend fun find(key: String): String? {
-        mutex.withLock { pending[key]?.let { return it.result } }
+        mutex.withLock { (pending[key] ?: writing[key])?.let { return it.result } }
         return db.translationCache().get(key)?.result
     }
 
@@ -41,24 +46,30 @@ internal class TranslationCache(
 
     /** Um pedido explícito de capítulo encontrou o resultado pronto: fixa-o (fila e banco). */
     suspend fun pin(key: String, bookId: Long) {
-        mutex.withLock { pending[key]?.let { pending[key] = it.copy(pinned = true, bookId = bookId) } }
-        db.translationCache().pin(key, bookId)
+        // Espera a gravação em curso: fixar antes de a linha existir no banco não faria nada.
+        writeLock.withLock {
+            mutex.withLock { pending[key]?.let { pending[key] = it.copy(pinned = true, bookId = bookId) } }
+            db.translationCache().pin(key, bookId)
+        }
     }
 
     /**
      * Guarda um resultado novo. [deferred] = trabalho de fundo: entra na fila e só vai ao disco quando a fila enche (ou em [flush]).
      * Retorna true se esta chamada gravou no disco.
      */
-    suspend fun store(entry: TranslationCacheEntity, deferred: Boolean): Boolean = mutex.withLock {
-        pending[entry.cacheKey] = entry
-        if (deferred && pending.size < flushEvery) return@withLock false
-        write(drainLocked())
-        true
+    suspend fun store(entry: TranslationCacheEntity, deferred: Boolean): Boolean {
+        val batch = mutex.withLock {
+            pending[entry.cacheKey] = entry
+            if (deferred && pending.size < flushEvery) return false
+            drainLocked()
+        }
+        write(batch)
+        return true
     }
 
     /** Grava a fila inteira (o leitor saiu do livro, o app foi para segundo plano, o motor foi liberado). */
     suspend fun flush() {
-        mutex.withLock { write(drainLocked()) }
+        write(mutex.withLock { drainLocked() })
     }
 
     /**
@@ -81,7 +92,7 @@ internal class TranslationCache(
     suspend fun peek(keys: List<String>): Set<String> {
         val found = HashSet<String>()
         val rest = ArrayList<String>()
-        mutex.withLock { keys.forEach { if (it in pending) found += it else rest += it } }
+        mutex.withLock { keys.forEach { if (it in pending || it in writing) found += it else rest += it } }
         val dao = db.translationCache()
         rest.chunked(500).forEach { found += dao.existing(it) }
         return found
@@ -103,13 +114,25 @@ internal class TranslationCache(
     /** Itens ainda na fila (para teste e diagnóstico). */
     suspend fun pendingCount(): Int = mutex.withLock { pending.size }
 
-    private fun drainLocked(): List<TranslationCacheEntity> = pending.values.toList().also { pending.clear() }
+    /** Passa a fila para o lote em gravação (chamar com [mutex]). */
+    private fun drainLocked(): List<TranslationCacheEntity> {
+        val batch = pending.values.toList()
+        pending.clear()
+        batch.forEach { writing[it.cacheKey] = it }
+        return batch
+    }
 
-    private suspend fun write(batch: List<TranslationCacheEntity>) {
-        if (batch.isEmpty()) return
-        val dao = db.translationCache()
-        dao.putAll(batch)
-        putsSinceTrim += batch.size
-        if (putsSinceTrim >= trimEvery) { dao.trim(keep); putsSinceTrim = 0 }
+    /** Grava o lote (uma gravação por vez) e só então o tira da lista de "em gravação". Sempre espera a gravação em curso. */
+    private suspend fun write(batch: List<TranslationCacheEntity>) = writeLock.withLock {
+        if (batch.isEmpty()) return@withLock
+        try {
+            val dao = db.translationCache()
+            dao.putAll(batch)
+            putsSinceTrim += batch.size
+            if (putsSinceTrim >= trimEvery) { dao.trim(keep); putsSinceTrim = 0 }
+        } finally {
+            // Mesmo com erro o lote sai de "em gravação": no pior caso o resultado se refaz, nunca fica preso na memória.
+            mutex.withLock { batch.forEach { if (writing[it.cacheKey] === it) writing.remove(it.cacheKey) } }
+        }
     }
 }
