@@ -331,6 +331,7 @@ class ReaderViewModel(
     fun setTranslationStyle(v: app.virgil.core.model.TranslationStyle) = viewModelScope.launch { prefsRepo.update { setTranslationStyle(v) } }
     fun setTranslateAhead(v: Boolean) = viewModelScope.launch { prefsRepo.update { setTranslateAhead(v) } }
     fun setKnownByReading(v: Boolean) = viewModelScope.launch { prefsRepo.update { setKnownByReading(v) } }
+    fun setBatchOnlyWhileCharging(v: Boolean) = viewModelScope.launch { prefsRepo.update { setBatchOnlyWhileCharging(v) } }
     fun setAutoSave(v: Boolean) = viewModelScope.launch { prefsRepo.update { setAutoSave(v) } }
 
     // ------------------------------------------------------------------ seleção

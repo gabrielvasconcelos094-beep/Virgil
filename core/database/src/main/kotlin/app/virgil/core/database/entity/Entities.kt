@@ -316,3 +316,59 @@ data class ChapterAudioEntity(
     @ColumnInfo(name = "duration_ms") val durationMs: Long,
     @ColumnInfo(name = "created_at") val createdAt: Long,
 )
+
+/**
+ * Pedido de tradução de um capítulo ("Traduzir este capítulo agora"). Guarda só o estado da tarefa e medições técnicas;
+ * quais itens já estão prontos vem do cache de traduções (fonte única da verdade), então apagar traduções ou trocar de modelo
+ * não deixa "concluído" falso. Nenhum texto do livro é guardado aqui.
+ */
+@Entity(
+    tableName = "pretranslation_jobs",
+    foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["book_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["book_id", "chapter_index"], unique = true)],
+)
+data class PretranslationJobEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "book_id") val bookId: Long,
+    @ColumnInfo(name = "chapter_index") val chapterIndex: Int,
+    val language: String,
+    /** Bloco (parágrafo) do capítulo de onde o pedido começou. */
+    @ColumnInfo(name = "from_block") val fromBlock: Int,
+    /** "Running" | "Paused" | "Finished" | "Cancelled". */
+    val state: String,
+    /** Motivo da pausa (nome de PauseReason) quando [state] é "Paused". */
+    @ColumnInfo(name = "pause_reason") val pauseReason: String? = null,
+    /** O leitor pediu para pausar: só ele retoma. */
+    @ColumnInfo(name = "manual_pause") val manualPause: Boolean = false,
+    @ColumnInfo(name = "total_items") val totalItems: Int = 0,
+    @ColumnInfo(name = "done_items") val doneItems: Int = 0,
+    @ColumnInfo(name = "error_items") val errorItems: Int = 0,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "finished_at") val finishedAt: Long? = null,
+    // ---- medições locais desta tarefa (sem texto, sem dados pessoais)
+    /** Tempo de inferência somado, em ms (só dos itens que rodaram o modelo). */
+    @ColumnInfo(name = "inference_ms") val inferenceMs: Long = 0,
+    @ColumnInfo(name = "inferred_items") val inferredItems: Int = 0,
+    @ColumnInfo(name = "thermal_pauses") val thermalPauses: Int = 0,
+    @ColumnInfo(name = "battery_pauses") val batteryPauses: Int = 0,
+    /** Maior estado térmico visto (PowerManager.THERMAL_STATUS_*; 0 quando o sistema não informa). */
+    @ColumnInfo(name = "peak_thermal") val peakThermal: Int = 0,
+    /** Percentual de bateria no início e no fim da última execução; -1 = sem leitura. */
+    @ColumnInfo(name = "battery_start") val batteryStart: Int = -1,
+    @ColumnInfo(name = "battery_end") val batteryEnd: Int = -1,
+    /** Maior RSS do processo visto durante a tarefa (VmHWM), em KB; 0 = sem leitura. */
+    @ColumnInfo(name = "peak_rss_kb") val peakRssKb: Long = 0,
+)
+
+/** Um parágrafo (bloco) do capítulo em que algum item falhou; a tarefa seguiu adiante. Apagado ao retomar, para tentar de novo. */
+@Entity(
+    tableName = "pretranslation_errors",
+    primaryKeys = ["job_id", "block_index"],
+    foreignKeys = [ForeignKey(entity = PretranslationJobEntity::class, parentColumns = ["id"], childColumns = ["job_id"], onDelete = ForeignKey.CASCADE)],
+)
+data class PretranslationErrorEntity(
+    @ColumnInfo(name = "job_id") val jobId: Long,
+    @ColumnInfo(name = "block_index") val blockIndex: Int,
+    val message: String,
+)

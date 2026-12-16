@@ -163,4 +163,28 @@ class MigrationTest {
         assertThat(room.vocabulary().observeCount().first()).isEqualTo(2)
         room.close()
     }
+    @Test fun `v5 para v6 mantem tudo e acrescenta tarefas de traducao de capitulo`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v5.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/5.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL("INSERT INTO vocabulary (term, term_key, lemma, language, kind, translation, context_sentence, context_translation, book_id, chapter_index, char_offset, created_at, updated_at, lookup_count, state, note, manual, mark_kind, origin) VALUES ('bright', 'bright', NULL, 'en-GB', 'Word', 'brilhante', NULL, NULL, NULL, NULL, NULL, 1, 1, 2, 'Learning', NULL, 0, 'Meaning', 'Tap')")
+            db.execSQL("INSERT INTO translation_cache (cache_key, model_id, kind, language, source_text, result, secondary_result, created_at, last_used_at, hit_count, book_id, pinned) VALUES ('k1', 'm', 'Word', 'en-GB', 'bright', 'brilhante', NULL, 1, 1, 3, NULL, 1)")
+            db.version = 5
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        assertThat(room.vocabulary().find("en-GB", "bright")!!.translation).isEqualTo("brilhante")
+        assertThat(room.translationCache().get("k1")!!.pinned).isTrue()
+        // as tabelas novas existem e funcionam, com valores padrão nas medições
+        assertThat(room.pretranslation().job(1, 0)).isNull()
+        room.close()
+    }
 }

@@ -81,6 +81,10 @@ data class AppPreferences(
     val translateAhead: Boolean = true,
     /** Palavras das páginas que o leitor passou sem tocar em nada ficam como conhecidas (somem dos realces e das revisões). */
     val knownByReading: Boolean = true,
+    /** Tarefas grandes de IA (traduzir um capítulo) só rodam com o aparelho carregando. */
+    val batchOnlyWhileCharging: Boolean = false,
+    /** Abaixo deste percentual, fora da tomada, as tarefas grandes de IA esperam. */
+    val batchMinBattery: Int = 20,
 )
 
 /**

@@ -1,58 +1,137 @@
 package app.virgil.feature.reader
 
 import app.virgil.core.data.termKey
+import app.virgil.core.database.VirgilDatabase
+import app.virgil.core.database.entity.PretranslationErrorEntity
+import app.virgil.core.database.entity.PretranslationJobEntity
 import app.virgil.core.model.Language
 import app.virgil.core.model.SelectionKind
+import app.virgil.core.model.power.BatchDecision
+import app.virgil.core.model.power.PauseReason
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.translation.BatchGate
 import app.virgil.engine.translation.EngineStatus
 import app.virgil.engine.translation.TranslationEvent
 import app.virgil.engine.translation.TranslationRequest
 import app.virgil.engine.translation.Translator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+
+/** Em que ponto está o pedido de tradução do capítulo. */
+enum class JobPhase {
+    Idle,
+    /** Montando o plano e vendo o que já está pronto. */
+    Preparing,
+    Running,
+    /** Parado (por escolha, calor, bateria...), com o progresso guardado; ver [PretranslationState.pause]. */
+    Paused,
+    /** Ficou pela metade quando o app foi encerrado: o leitor escolhe se continua. */
+    Interrupted,
+    Finished,
+    Cancelled,
+}
+
+/** Estado de um parágrafo do capítulo: pendente, sendo traduzido, concluído ou com erro (a tarefa seguiu adiante). */
+enum class BlockState { Pending, Running, Done, Error }
+
+/** Medições técnicas da tarefa (locais, sem texto). */
+data class PretranslationStats(
+    val inferenceMs: Long = 0,
+    val inferredItems: Int = 0,
+    val thermalPauses: Int = 0,
+    val batteryPauses: Int = 0,
+    val peakThermal: Int = 0,
+    val batteryStart: Int = -1,
+    val batteryEnd: Int = -1,
+    val peakRssKb: Long = 0,
+) {
+    val avgItemMs: Long get() = if (inferredItems == 0) 0 else inferenceMs / inferredItems
+}
 
 data class PretranslationState(
     val bookId: Long = 0,
     val chapterIndex: Int = 0,
+    val phase: JobPhase = JobPhase.Idle,
+    /** Itens (frases e palavras) prontos e total do pedido. */
     val done: Int = 0,
     val total: Int = 0,
-    val running: Boolean = false,
-    val finished: Boolean = false,
+    /** Parágrafos com itens, na ordem do capítulo, e o estado de cada um. */
+    val blocks: List<BlockState> = emptyList(),
+    /** Posição, em [blocks], do parágrafo em tradução (-1 = nenhum). */
+    val currentBlock: Int = -1,
+    val fromBlock: Int = 0,
+    val pause: PauseReason? = null,
+    /** Em ritmo reduzido por aquecimento moderado. */
+    val throttled: Boolean = false,
+    val errorItems: Int = 0,
+    /** Falha que impede de continuar (sem modelo, modelo não carregou). */
     val error: String? = null,
     /** Palavras que o leitor já conhece e que, por isso, não foram traduzidas. */
     val skippedKnown: Int = 0,
-    /** Motivo da pausa para poupar o aparelho (bateria baixa, economia de energia, aquecimento); null = andando. */
-    val paused: String? = null,
+    val stats: PretranslationStats? = null,
 ) {
+    val running: Boolean get() = phase == JobPhase.Preparing || phase == JobPhase.Running || phase == JobPhase.Paused
+    val finished: Boolean get() = phase == JobPhase.Finished
     val fraction: Float get() = if (total == 0) 0f else done.toFloat() / total
+    val blocksDone: Int get() = blocks.count { it == BlockState.Done }
+    val blocksError: Int get() = blocks.count { it == BlockState.Error }
+    val blocksPending: Int get() = blocks.count { it == BlockState.Pending || it == BlockState.Running }
 }
 
 /**
  * "Traduzir o capítulo agora": percorre o capítulo e pede ao motor a tradução de cada frase e de cada palavra no contexto
- * da sua frase, com os mesmos pedidos que o toque faz. Os resultados ficam no cache do motor; depois disso, tocar numa
- * palavra ou passar de frase só lê o cache (sem esperar o modelo). Enquanto roda, o motor atende um pedido por vez,
- * então um toque do leitor espera o item em andamento terminar (cerca de um segundo).
- * Vale enquanto o app está aberto: não há serviço em segundo plano. O que já foi traduzido não se perde ao parar.
+ * da sua frase, com os mesmos pedidos que o toque faz. O que está pronto é o que está no cache de traduções (fonte única):
+ * retomar depois de pausa, de erro ou de o app ser encerrado só refaz o plano e pula o que o cache já tem. Nada é
+ * traduzido duas vezes, e um item interrompido no meio nunca é gravado.
+ *
+ * Um item por vez, sempre de fundo: o toque do leitor tem prioridade (cancela o item em andamento e a tarefa espera
+ * alguns segundos antes de voltar). Antes de cada item a tarefa consulta o [batchGate]; se o aparelho esquentar, a bateria
+ * baixar ou o leitor pausar, o item em andamento é interrompido e a tarefa fica parada, sem consultar nada em intervalos,
+ * até as condições voltarem. Não há serviço em primeiro plano nem wakelock: a tarefa vive com o app aberto.
  */
 class ChapterPretranslator(
     private val translator: Translator,
     private val scope: CoroutineScope,
     private val known: KnownWordsFilter? = null,
-    private val power: PowerPolicy? = null,
-    private val pausePollMillis: Long = 15_000,
+    /** Condições para a tarefa pedida (lote). */
+    private val batchGate: BatchGate? = null,
+    /** Condições para a janela que acompanha a leitura (a primeira a ser desligada). */
+    private val followGate: BatchGate? = null,
+    /** Persistência do estado e das medições; sem ela a tarefa funciona igual, só não sobrevive ao fim do processo. */
+    private val db: VirgilDatabase? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Espera depois de um toque do leitor interromper um item, para o próximo toque não ficar atrás de uma avaliação de prompt. */
+    private val tapBackoffMs: Long = 3_000,
+    private val peakRssKb: () -> Long = ::readPeakRssKb,
 ) {
     private val _state = MutableStateFlow(PretranslationState())
     val state: StateFlow<PretranslationState> = _state.asStateFlow()
     private var job: Job? = null
+    private val manual = MutableStateFlow(false)
+    private var manualReason = PauseReason.Manual
+    private val inFlight = MutableStateFlow(false)
 
     /** Itens do capítulo na ordem de leitura, a partir de [fromBlock]: cada frase e depois suas palavras. */
     internal data class Item(val request: TranslationRequest, val blockIndex: Int = 0)
@@ -92,6 +171,10 @@ class ChapterPretranslator(
         return kept to (items.size - kept.size)
     }
 
+
+    // ------------------------------------------------------------------ tarefa do capítulo
+
+    /** Pede a tradução do capítulo a partir do parágrafo [fromBlock]. Pedir de novo depois de erro ou pausa continua de onde parou. */
     fun start(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int = 0) {
         if (_state.value.running) return
         val status = translator.status.value
@@ -99,65 +182,312 @@ class ChapterPretranslator(
             _state.value = PretranslationState(bookId, chapterIndex, error = "Instale um modelo de tradução para traduzir o capítulo.")
             return
         }
-        _state.value = PretranslationState(bookId, chapterIndex, running = true)
+        manual.value = false; manualReason = PauseReason.Manual
+        _state.value = PretranslationState(bookId, chapterIndex, phase = JobPhase.Preparing, fromBlock = fromBlock)
+        windowJob?.cancel(); windowKey = null   // a janela de leitura cede: o capítulo todo já cobre o que ela faria
         job = scope.launch {
             try {
-                val (items, skipped) = withoutKnown(plan(bookId, chapterIndex, language, doc, fromBlock, pin = true), language)
-                _state.value = _state.value.copy(total = items.size, skippedKnown = skipped)
-                var done = 0
-                for (item in items) {
-                    // Bateria baixa, economia de energia ou aparelho quente: espera em vez de gastar mais (o que já foi feito fica salvo).
-                    var reason = power?.pauseReason()
-                    while (reason != null) {
-                        _state.value = _state.value.copy(paused = reason)
-                        delay(pausePollMillis)
-                        reason = power?.pauseReason()
-                    }
-                    if (_state.value.paused != null) _state.value = _state.value.copy(paused = null)
-                    var last: TranslationEvent? = null
-                    var tries = 0
-                    // Um toque do leitor interrompe o item em andamento (o fluxo fecha sem resultado): espera e tenta de novo.
-                    while (last == null && tries++ < 20) {
-                        last = translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
-                        if (last == null) delay(400)
-                    }
-                    if (last == null) { _state.value = _state.value.copy(running = false, error = "A tradução foi interrompida várias vezes. Tente de novo."); return@launch }
-                    if (last is TranslationEvent.Failed) {
-                        _state.value = _state.value.copy(running = false, error = last.message)
-                        return@launch
-                    }
-                    done++
-                    if (done % 3 == 0 || done == items.size) _state.value = _state.value.copy(done = done)
-                }
-                _state.value = _state.value.copy(done = items.size, running = false, finished = true, paused = null)
+                run(bookId, chapterIndex, language, doc, fromBlock)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _state.value = _state.value.copy(running = false, error = e.message ?: "Falha ao traduzir o capítulo.")
+                _state.update { it.copy(phase = JobPhase.Paused, pause = PauseReason.Manual, error = e.message ?: "Falha ao traduzir o capítulo.") }
+                manual.value = true
+                persist(JobState.Paused)
             }
         }
     }
+
+    private enum class JobState { Running, Paused, Finished, Cancelled }
+
+    private class Counters {
+        var inferenceMs = 0L; var inferred = 0; var thermalPauses = 0; var batteryPauses = 0
+        var peakThermal = 0; var batteryStart = -1; var batteryEnd = -1; var peakRss = 0L
+    }
+
+    private var counters = Counters()
+    private var jobRow: PretranslationJobEntity? = null
+
+    private suspend fun run(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, fromBlock: Int) {
+        counters = Counters()
+        val (items, skipped) = withoutKnown(plan(bookId, chapterIndex, language, doc, fromBlock, pin = true), language)
+        // O cache é a verdade sobre o que está pronto (e já fixa o que foi traduzido antes pela janela de leitura).
+        val cached = translator.cached(items.map { it.request })
+        val order = items.map { it.blockIndex }.distinct()
+        val remaining = HashMap<Int, Int>()
+        items.forEachIndexed { i, it -> if (!cached.getOrElse(i) { false }) remaining.merge(it.blockIndex, 1, Int::plus) }
+        val blockStates = order.map { if ((remaining[it] ?: 0) == 0) BlockState.Done else BlockState.Pending }.toMutableList()
+        val errorBlocks = HashSet<Int>()
+        val pendingItems = items.filterIndexed { i, _ -> !cached.getOrElse(i) { false } }
+        var done = items.size - pendingItems.size
+        counters.batteryStart = batchGate?.conditions()?.batteryPercent ?: -1
+        openRow(bookId, chapterIndex, language, fromBlock, items.size, done)
+        fun publish(current: Int = -1) = _state.update {
+            it.copy(done = done, total = items.size, blocks = blockStates.toList(), currentBlock = current, skippedKnown = skipped, errorItems = errorCount)
+        }
+        errorCount = 0
+        _state.update { it.copy(phase = JobPhase.Running) }
+        publish()
+
+        val watcher = scope.launch { watchForStop() }
+        try {
+            var interruptions = 0
+            for (item in pendingItems) {
+                val bi = order.indexOf(item.blockIndex)
+                var finishedItem = false
+                while (!finishedItem) {
+                    awaitRunnable()
+                    blockStates[bi] = BlockState.Running
+                    publish(bi)
+                    inFlight.value = true
+                    val ev = try {
+                        translator.translate(item.request).firstOrNull { it is TranslationEvent.Done || it is TranslationEvent.Failed }
+                    } finally {
+                        inFlight.value = false
+                    }
+                    when (ev) {
+                        is TranslationEvent.Done -> {
+                            interruptions = 0
+                            if (!ev.fromCache) { counters.inferenceMs += ev.millis; counters.inferred++ }
+                            done++
+                            val left = (remaining[item.blockIndex] ?: 1) - 1
+                            remaining[item.blockIndex] = left
+                            blockStates[bi] = if (left <= 0) (if (item.blockIndex in errorBlocks) BlockState.Error else BlockState.Done) else BlockState.Pending
+                            sampleConditions()
+                            if (done % 10 == 0) { persist(JobState.Running, done); counters.peakRss = maxOf(counters.peakRss, peakRssKb()) }
+                            publish(bi)
+                            finishedItem = true
+                            rest(ev.millis, ev.fromCache)
+                        }
+                        is TranslationEvent.Failed -> {
+                            blockStates[bi] = BlockState.Pending
+                            if (modelUnusable()) {
+                                // sem modelo ou modelo que não carrega: guarda o progresso e espera o leitor (não há o que insistir)
+                                manualReason = PauseReason.ModelUnavailable
+                                _state.update { it.copy(error = ev.message) }
+                                manual.value = true
+                            } else {
+                                // um trecho que o modelo não consegue (frase longa demais, por exemplo) não derruba o capítulo
+                                errorBlocks += item.blockIndex
+                                errorCount++
+                                runCatching { db?.pretranslation()?.putError(PretranslationErrorEntity(jobRow?.id ?: 0, item.blockIndex, ev.message.take(200))) }
+                                val left = (remaining[item.blockIndex] ?: 1) - 1
+                                remaining[item.blockIndex] = left
+                                blockStates[bi] = if (left <= 0) BlockState.Error else BlockState.Pending
+                                publish(bi)
+                                finishedItem = true
+                            }
+                        }
+                        else -> {
+                            // Fluxo fechado sem resultado: pausa/condições, ou um toque do leitor tomou a vez.
+                            blockStates[bi] = BlockState.Pending
+                            publish()
+                            if (!manual.value && batchGate?.evaluate().let { it == null || it.canWork }) {
+                                if (++interruptions >= MAX_TAP_INTERRUPTIONS) {
+                                    manualReason = PauseReason.Manual
+                                    _state.update { it.copy(error = "A tradução foi interrompida várias vezes. Tente de novo.") }
+                                    manual.value = true
+                                } else delay(tapBackoffMs)
+                            }
+                        }
+                    }
+                }
+            }
+            counters.peakRss = maxOf(counters.peakRss, peakRssKb())
+            counters.batteryEnd = batchGate?.conditions()?.batteryPercent ?: -1
+            _state.update { it.copy(phase = JobPhase.Finished, pause = null, throttled = false, currentBlock = -1, stats = counters.toStats()) }
+            persist(JobState.Finished, done)
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private var errorCount = 0
+
+    private fun Counters.toStats() = PretranslationStats(inferenceMs, inferred, thermalPauses, batteryPauses, peakThermal, batteryStart, batteryEnd, peakRss)
+
+    private fun modelUnusable(): Boolean = translator.status.value.let { it is EngineStatus.NoModel || it is EngineStatus.Failed || it is EngineStatus.Unsupported }
+
+    private fun sampleConditions() {
+        val c = batchGate?.conditions() ?: return
+        counters.peakThermal = maxOf(counters.peakThermal, c.effectiveThermal)
+    }
+
+    /** Descanso entre itens em "moderado": a mesma duração do item que acabou de rodar. O toque de pausa interrompe o descanso. */
+    private suspend fun rest(itemMs: Long, fromCache: Boolean) {
+        if (fromCache) return
+        val d = batchGate?.evaluate() as? BatchDecision.Throttle ?: run { if (_state.value.throttled) _state.update { it.copy(throttled = false) }; return }
+        _state.update { it.copy(throttled = true) }
+        withTimeoutOrNull((itemMs * d.restFactor).toLong().coerceIn(200L, 30_000L)) { manual.first { it } }
+        _state.update { it.copy(throttled = false) }
+    }
+
+    /**
+     * Espera, sem sondagem, até a tarefa poder trabalhar: leitor não pausou e o [batchGate] liberou. Enquanto espera, mostra o motivo.
+     * Conta as pausas por calor e por bateria para as medições.
+     */
+    private suspend fun awaitRunnable() {
+        val gate = batchGate
+        if (!manual.value && (gate == null || gate.evaluate().canWork)) { if (_state.value.pause != null) clearPause(); return }
+        val decisions: Flow<BatchDecision> = gate?.decisions ?: flowOf(BatchDecision.Run)
+        var last: PauseReason? = _state.value.pause
+        combine(manual, decisions) { m, d -> m to d }
+            .onEach { (m, d) ->
+                val reason = if (m) manualReason else (d as? BatchDecision.Pause)?.reason
+                if (reason != last) { onPauseChanged(last, reason); last = reason }
+            }
+            .first { (m, d) -> !m && d.canWork }
+    }
+
+    private suspend fun onPauseChanged(prev: PauseReason?, now: PauseReason?) {
+        if (now == null) { clearPause(); return }
+        if (prev == null) when (now) {
+            PauseReason.Thermal, PauseReason.ThermalCritical -> counters.thermalPauses++
+            PauseReason.LowBattery, PauseReason.PowerSave, PauseReason.WaitingForCharger -> counters.batteryPauses++
+            else -> {}
+        }
+        _state.update { it.copy(phase = JobPhase.Paused, pause = now, throttled = false) }
+        persist(JobState.Paused)
+    }
+
+    private suspend fun clearPause() {
+        _state.update { it.copy(phase = JobPhase.Running, pause = null) }
+        persist(JobState.Running)
+    }
+
+    /** Quando o aparelho (ou o leitor) manda parar, interrompe o item em andamento já, sem esperar o fim da inferência. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun watchForStop() {
+        val decisions: Flow<BatchDecision> = batchGate?.decisions ?: flowOf(BatchDecision.Run)
+        combine(manual, decisions) { m, d -> m || (d is BatchDecision.Pause && d.stopNow) }
+            .distinctUntilChanged()
+            .collectLatest { stop ->
+                if (!stop) return@collectLatest
+                // Só age enquanto houver item em andamento; parado, não gasta nada. O item interrompido não é gravado.
+                inFlight.collectLatest { flying ->
+                    if (flying) repeat(20) { translator.cancelBackground(); delay(250) }
+                }
+            }
+    }
+
+    fun pause() {
+        if (!_state.value.running) return
+        manualReason = PauseReason.Manual
+        manual.value = true
+    }
+
+    /** Retoma uma tarefa pausada pelo leitor (ou parada por falta de modelo). Não passa por cima de calor ou bateria. */
+    fun resume() {
+        if (!_state.value.running) return
+        manualReason = PauseReason.Manual
+        _state.update { it.copy(error = null) }
+        manual.value = false
+    }
+
+    /** Cancela o pedido. O que já foi traduzido continua guardado. */
+    fun cancel() {
+        job?.cancel()
+        manual.value = false; manualReason = PauseReason.Manual
+        inFlight.value = false
+        translator.cancelBackground()
+        _state.update { it.copy(phase = JobPhase.Cancelled, pause = null, throttled = false, currentBlock = -1) }
+        scope.launch { withContext(NonCancellable) { persist(JobState.Cancelled) } }
+    }
+
+    // ------------------------------------------------------------------ persistência
+
+    private suspend fun openRow(bookId: Long, chapterIndex: Int, language: Language, fromBlock: Int, total: Int, done: Int) {
+        val dao = db?.pretranslation() ?: return
+        val now = clock()
+        jobRow = runCatching {
+            val row = PretranslationJobEntity(
+                bookId = bookId, chapterIndex = chapterIndex, language = language.tag, fromBlock = fromBlock, state = "Running",
+                totalItems = total, doneItems = done, createdAt = now, updatedAt = now, batteryStart = counters.batteryStart,
+            )
+            row.copy(id = dao.insert(row))
+        }.getOrNull()
+    }
+
+    private suspend fun persist(state: JobState, done: Int? = null) {
+        val dao = db?.pretranslation() ?: return
+        val row = jobRow ?: return
+        val st = _state.value
+        val updated = row.copy(
+            state = state.name,
+            pauseReason = if (state == JobState.Paused) st.pause?.name else null,
+            manualPause = manual.value,
+            doneItems = done ?: st.done, errorItems = errorCount,
+            updatedAt = clock(), finishedAt = if (state == JobState.Finished) clock() else row.finishedAt,
+            inferenceMs = counters.inferenceMs, inferredItems = counters.inferred, thermalPauses = counters.thermalPauses,
+            batteryPauses = counters.batteryPauses, peakThermal = counters.peakThermal,
+            batteryEnd = if (state == JobState.Finished) counters.batteryEnd else row.batteryEnd, peakRssKb = counters.peakRss,
+        )
+        jobRow = updated
+        runCatching { dao.update(updated) }
+    }
+
+    /**
+     * Ao abrir o painel: se uma tarefa deste capítulo ficou pela metade (app encerrado), mostra quanto já está pronto, sem
+     * rodar nada. O leitor escolhe continuar.
+     */
+    suspend fun inspect(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc) {
+        if (_state.value.running) return
+        val row = db?.pretranslation()?.job(bookId, chapterIndex)
+        if (row == null) {
+            if (_state.value.bookId != bookId || _state.value.chapterIndex != chapterIndex) _state.value = PretranslationState(bookId, chapterIndex)
+            return
+        }
+        val stats = PretranslationStats(row.inferenceMs, row.inferredItems, row.thermalPauses, row.batteryPauses, row.peakThermal, row.batteryStart, row.batteryEnd, row.peakRssKb)
+        when (row.state) {
+            "Running", "Paused" -> {
+                val (items, skipped) = withoutKnown(plan(bookId, chapterIndex, language, doc, row.fromBlock, pin = false), language)
+                val cached = translator.cached(items.map { it.request })
+                val order = items.map { it.blockIndex }.distinct()
+                val left = HashMap<Int, Int>()
+                items.forEachIndexed { i, it -> if (!cached.getOrElse(i) { false }) left.merge(it.blockIndex, 1, Int::plus) }
+                val errs = db?.pretranslation()?.errors(row.id)?.map { it.blockIndex }?.toSet().orEmpty()
+                _state.value = PretranslationState(
+                    bookId, chapterIndex, phase = JobPhase.Interrupted, done = cached.count { it }, total = items.size,
+                    blocks = order.map { if (it in errs) BlockState.Error else if ((left[it] ?: 0) == 0) BlockState.Done else BlockState.Pending },
+                    fromBlock = row.fromBlock, skippedKnown = skipped, errorItems = row.errorItems, stats = stats,
+                )
+            }
+            "Finished" -> _state.value = PretranslationState(bookId, chapterIndex, phase = JobPhase.Finished, done = row.doneItems, total = row.totalItems, fromBlock = row.fromBlock, errorItems = row.errorItems, stats = stats)
+            else -> if (_state.value.bookId != bookId || _state.value.chapterIndex != chapterIndex) _state.value = PretranslationState(bookId, chapterIndex)
+        }
+    }
+
+    // ------------------------------------------------------------------ janela que acompanha a leitura
 
     private var windowJob: Job? = null
     private var windowKey: Triple<Long, Int, Int>? = null
 
     /**
-     * Janela que acompanha a leitura: mantém traduzidos o bloco atual e os [ahead] seguintes (frases e palavras). Chamada
-     * toda vez que a posição muda, é barata se nada mudou; o que já está no cache do motor volta na hora. O cache é em
-     * disco (limitado pelo próprio motor), então não há o que "apagar" atrás da posição. [paused] (cartão de consulta
-     * aberto) cancela o trabalho em andamento para o toque não esperar na fila.
+     * Janela que acompanha a leitura: mantém traduzidos o bloco atual e os [ahead] seguintes (frases e palavras). É trabalho
+     * especulativo (a maior parte nunca será tocada), então é o primeiro a parar: com o aparelho em "moderado" ou pior, bateria
+     * baixa, economia de energia ou app em segundo plano ela não roda e interrompe o item em andamento; volta sozinha quando
+     * a tela repete a checagem (uma leitura em memória, sem consultar o aparelho). O que já está no cache volta na hora.
+     * [paused] (cartão de consulta aberto) cancela o trabalho em andamento para o toque não esperar na fila.
      */
     fun follow(bookId: Long, chapterIndex: Int, language: Language, doc: ChapterDoc, block: Int, paused: Boolean, ahead: Int = 3) {
         if (paused || _state.value.running) { if (paused) { windowJob?.cancel(); windowKey = null }; return }
         val status = translator.status.value
         if (status is EngineStatus.NoModel || status is EngineStatus.Unsupported) return
-        // A janela automática só trabalha com o aparelho em boas condições; volta sozinha quando melhora (a checagem se repete).
-        if (power?.pauseReason() != null) { windowJob?.cancel(); windowKey = null; return }
+        if (followGate?.evaluate()?.canWork == false) {
+            if (windowJob?.isActive == true) { windowJob?.cancel(); translator.cancelBackground() }
+            windowKey = null
+            return
+        }
         val key = Triple(bookId, chapterIndex, block)
         if (key == windowKey) return
         windowJob?.cancel(); windowKey = key
         val last = (block + ahead).coerceAtMost(doc.blocks.lastIndex)
         windowJob = scope.launch {
+            val self = coroutineContext[Job]
+            // Se o aparelho pedir parada no meio da janela, interrompe o item em andamento e encerra.
+            val guard = followGate?.let { g ->
+                launch { g.decisions.first { !it.canWork }; windowKey = null; translator.cancelBackground(); self?.cancel() }
+            }
             try {
                 val items = withoutKnown(plan(bookId, chapterIndex, language, doc, block).filter { it.blockIndex <= last }, language).first
                 for (item in items) {
@@ -169,14 +499,23 @@ class ChapterPretranslator(
                 throw e
             } catch (e: Throwable) {
                 windowKey = null
+            } finally {
+                guard?.cancel()
             }
         }
     }
 
     fun stopFollowing() { windowJob?.cancel(); windowKey = null }
 
-    fun cancel() {
-        job?.cancel()
-        _state.value = _state.value.copy(running = false)
+    private fun <T> MutableStateFlow<T>.update(block: (T) -> T) { while (true) { val v = value; if (compareAndSet(v, block(v))) return } }
+    private fun MutableStateFlow<PretranslationState>.setPhase(p: JobPhase) = update { it.copy(phase = p) }
+
+    companion object {
+        private const val MAX_TAP_INTERRUPTIONS = 40
     }
 }
+
+/** Maior RSS do processo até agora (VmHWM de /proc/self/status), em KB; 0 se não puder ler. */
+internal fun readPeakRssKb(): Long = runCatching {
+    File("/proc/self/status").useLines { lines -> lines.firstOrNull { it.startsWith("VmHWM:") }?.filter { it.isDigit() }?.toLong() ?: 0L }
+}.getOrDefault(0L)

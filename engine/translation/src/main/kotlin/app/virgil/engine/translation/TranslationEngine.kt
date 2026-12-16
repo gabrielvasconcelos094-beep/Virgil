@@ -73,6 +73,11 @@ interface Translator {
      * O item interrompido não é gravado no cache e o fluxo dele fecha sem resultado.
      */
     fun cancelBackground() {}
+    /**
+     * Para cada pedido, se o resultado já está guardado (sem rodar o modelo). Pedidos com `pin` e livro têm o resultado
+     * encontrado fixado. Motores sem cache respondem "não".
+     */
+    suspend fun cached(requests: List<TranslationRequest>): List<Boolean> = requests.map { false }
 }
 
 /**
@@ -114,6 +119,14 @@ class LocalTranslationEngine(
     private fun scheduleFlush(afterMs: Long = 2_000L) {
         flushJob?.cancel()
         flushJob = scope.launch { delay(afterMs); withContext(Dispatchers.IO) { cache.flush() } }
+    }
+
+    override suspend fun cached(requests: List<TranslationRequest>): List<Boolean> {
+        val spec = models.installed.value ?: return requests.map { false }
+        val keys = requests.map { cacheKey(spec, it) }
+        val pinBook = requests.firstOrNull { it.pin && it.bookId != null }?.bookId
+        val found = withContext(Dispatchers.IO) { cache.existing(keys, pinBook) }
+        return keys.map { it in found }
     }
 
     override fun cancelBackground() {

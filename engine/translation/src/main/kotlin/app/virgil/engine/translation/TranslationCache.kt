@@ -61,6 +61,22 @@ internal class TranslationCache(
         mutex.withLock { write(drainLocked()) }
     }
 
+    /**
+     * Dentre [keys], as que já têm resultado, em consulta única por lote (sem inferência). Com [pinBook], fixa as encontradas.
+     * A fila de fundo vai ao disco antes, para a consulta ver tudo.
+     */
+    suspend fun existing(keys: List<String>, pinBook: Long?): Set<String> {
+        flush()
+        val dao = db.translationCache()
+        val found = HashSet<String>()
+        keys.chunked(500).forEach { chunk ->
+            val hit = dao.existing(chunk)
+            found += hit
+            if (pinBook != null && hit.isNotEmpty()) dao.pinAll(hit, pinBook)
+        }
+        return found
+    }
+
     /** Itens ainda na fila (para teste e diagnóstico). */
     suspend fun pendingCount(): Int = mutex.withLock { pending.size }
 

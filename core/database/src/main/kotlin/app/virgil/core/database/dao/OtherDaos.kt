@@ -158,6 +158,13 @@ interface TranslationCacheDao {
     @Query("UPDATE translation_cache SET pinned = 1, book_id = :bookId WHERE cache_key = :key AND pinned = 0")
     suspend fun pin(key: String, bookId: Long)
 
+    /** Dentre [keys], as que já têm resultado (o capítulo pedido descobre o que falta sem refazer nada). */
+    @Query("SELECT cache_key FROM translation_cache WHERE cache_key IN (:keys)")
+    suspend fun existing(keys: List<String>): List<String>
+
+    @Query("UPDATE translation_cache SET pinned = 1, book_id = :bookId WHERE cache_key IN (:keys) AND pinned = 0")
+    suspend fun pinAll(keys: List<String>, bookId: Long)
+
     /** Mantém o cache limitado (LRU aproximado). Linhas fixadas nunca entram na conta. */
     @Query(
         """

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import app.virgil.core.model.power.PauseReason
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -460,7 +462,7 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
                 }
                 1 -> ReadingControls(reading, vm::setReading)
                 else -> {
-                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm, prefs.translateAhead)
+                    if (pretranslator != null) PretranslationSection(pretranslator, bookId, state, vm, prefs.batchOnlyWhileCharging, prefs.translateAhead)
                     SectionLabel("Como a tradução aparece no texto", Modifier.padding(top = Spacing.md))
                     ChipRow { app.virgil.core.model.TranslationStyle.entries.forEach { s -> QuietChip(s.labelPt, prefs.translationStyle == s) { vm.setTranslationStyle(s) } } }
                     SwitchRow("Marcar palavras tocadas como \"não sei\"", "A palavra entra no vocabulário e fica realçada até você marcar \"Já sei\"", prefs.autoSaveLookups) { vm.setAutoSave(it) }
@@ -537,37 +539,88 @@ internal fun openVoiceInstall(context: android.content.Context) {
 
 /** "Traduzir o capítulo agora": deixa no cache a tradução de cada frase e palavra, para tocar só mostrar. */
 @Composable
-private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel, ahead: Boolean) {
+private fun PretranslationSection(p: ChapterPretranslator, bookId: Long, state: ReaderUiState, vm: ReaderViewModel, onlyCharging: Boolean, ahead: Boolean) {
     val st by p.state.collectAsStateWithLifecycle()
     val doc = state.doc
     val language = state.language
+    // Ao abrir: se este capítulo ficou pela metade antes de o app ser encerrado, mostra o que já está pronto.
+    LaunchedEffect(bookId, state.chapterIndex, doc, language) { if (doc != null && language != null) p.inspect(bookId, state.chapterIndex, language, doc) }
     val mine = st.bookId == bookId && st.chapterIndex == state.chapterIndex
     SectionLabel("Tradução do capítulo")
-    SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; para quando você toca numa palavra", ahead) { vm.setTranslateAhead(it) }
+    SwitchRow("Traduzir à frente enquanto leio", "Mantém traduzidos o parágrafo atual e os 3 seguintes; para quando você toca numa palavra, o aparelho esquenta ou a bateria baixa", ahead) { vm.setTranslateAhead(it) }
+    SwitchRow("Traduzir o capítulo só com o carregador", "A tradução em lote fica aguardando enquanto o aparelho não estiver carregando", onlyCharging) { vm.setBatchOnlyWhileCharging(it) }
     Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
-            "Traduz de uma vez as frases e as palavras deste capítulo, a partir de onde você está. Depois, tocar numa palavra só mostra o resultado, sem esperar o modelo. Demora e usa bateria; funciona com o app aberto.",
+            "Traduz de uma vez as frases e as palavras deste capítulo, a partir de onde você está, um parágrafo por vez. Depois, tocar numa palavra só mostra o resultado. Usa o processador e a bateria; funciona com o app aberto e para sozinha se o aparelho esquentar ou a bateria ficar baixa.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
         )
-        if (mine && st.running) {
-            androidx.compose.material3.LinearProgressIndicator(progress = { st.fraction }, modifier = Modifier.fillMaxWidth(), color = Virgil.colors.primary)
-            Text("${st.done} de ${st.total} itens", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary)
-            if (st.skippedKnown > 0) Text("${st.skippedKnown} palavras que você já conhece ficaram de fora.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-            st.paused?.let { Text("Em pausa: $it. Continua sozinho quando melhorar.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.primary) }
-            TonalButton("Parar", onClick = p::cancel, compact = true)
+        if (mine) {
+            st.message()?.let {
+                val attention = st.phase == JobPhase.Paused
+                Text(it, style = MaterialTheme.typography.labelLarge, color = if (attention) Virgil.colors.primary else Virgil.colors.textSecondary)
+            }
+            if (st.blocks.isNotEmpty()) {
+                BlockStrip(st.blocks, st.currentBlock)
+                Text(
+                    "${st.blocksDone} concluídos · ${st.blocksPending} pendentes" + (if (st.blocksError > 0) " · ${st.blocksError} com erro" else "") + " · ${st.blocks.size} parágrafos",
+                    style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary,
+                )
+                Text("${st.done} de ${st.total} itens (frases e palavras)", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+            }
+            if (st.skippedKnown > 0 && st.running) Text("${st.skippedKnown} palavras que você já conhece ficaram de fora.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+            if (st.phase == JobPhase.Finished) st.stats?.takeIf { it.inferredItems > 0 }?.let { m ->
+                Text(
+                    "Medido neste aparelho: ${m.inferredItems} itens traduzidos pelo modelo, ${m.avgItemMs} ms em média; ${m.thermalPauses} pausas por calor, ${m.batteryPauses} por bateria.",
+                    style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+                )
+            }
+            st.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error) }
         } else {
-            if (mine && st.finished) Text("Capítulo traduzido: ${st.total} itens prontos" + (if (st.skippedKnown > 0) " (${st.skippedKnown} palavras conhecidas puladas)." else "."), style = MaterialTheme.typography.labelLarge, color = Virgil.colors.primary)
-            if (mine && st.error != null) Text(st.error!!, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error)
+            st.error?.takeIf { st.bookId == bookId }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.error) }
+        }
+        val begin = {
+            if (doc != null && language != null) {
+                val from = if (mine && st.phase == JobPhase.Interrupted) st.fromBlock
+                else vm.currentPosition()?.let { (_, o) -> doc.blocks.indexOfLast { it.start <= o }.coerceAtLeast(0) } ?: 0
+                p.start(bookId, state.chapterIndex, language, doc, from)
+            }
+        }
+        if (mine && st.running) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                val manuallyPaused = st.phase == JobPhase.Paused && (st.pause == PauseReason.Manual || st.pause == PauseReason.ModelUnavailable)
+                if (manuallyPaused) TonalButton("Retomar", onClick = p::resume, compact = true)
+                else TonalButton("Pausar", onClick = p::pause, compact = true)
+                TonalButton("Cancelar", onClick = p::cancel, compact = true)
+            }
+        } else {
             TonalButton(
-                if (mine && st.done > 0 && !st.finished) "Continuar a traduzir o capítulo" else "Traduzir este capítulo agora",
-                onClick = {
-                    if (doc != null && language != null) {
-                        val from = vm.currentPosition()?.let { (_, o) -> doc.blocks.indexOfLast { it.start <= o }.coerceAtLeast(0) } ?: 0
-                        p.start(bookId, state.chapterIndex, language, doc, from)
-                    }
+                when {
+                    mine && st.phase == JobPhase.Interrupted -> "Continuar a traduzir o capítulo"
+                    mine && st.phase == JobPhase.Cancelled && st.done > 0 -> "Continuar a traduzir o capítulo"
+                    else -> "Traduzir este capítulo agora"
                 },
-                enabled = doc != null && language != null, compact = true,
+                onClick = begin, enabled = doc != null && language != null, compact = true,
             )
+        }
+    }
+}
+
+/** Faixa de parágrafos: cada traço é um parágrafo (ou um grupo deles, se forem muitos), colorido pelo estado. */
+@Composable
+private fun BlockStrip(blocks: List<BlockState>, current: Int) {
+    val maxSegments = 60
+    val per = (blocks.size + maxSegments - 1) / maxSegments
+    val segments = blocks.chunked(per.coerceAtLeast(1))
+    val curSeg = if (current >= 0) current / per.coerceAtLeast(1) else -1
+    Row(Modifier.fillMaxWidth().height(8.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        segments.forEachIndexed { i, g ->
+            val color = when {
+                i == curSeg -> Virgil.colors.primary
+                g.any { it == BlockState.Error } -> Virgil.colors.error
+                g.all { it == BlockState.Done } -> Virgil.colors.primary.copy(alpha = 0.55f)
+                else -> Virgil.colors.textSecondary.copy(alpha = 0.18f)
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().background(color))
         }
     }
 }

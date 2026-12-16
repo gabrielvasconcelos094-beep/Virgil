@@ -52,10 +52,35 @@ class AppContainer(context: Context) {
     }
     /** Vozes neurais opcionais baixadas pelo usuário (files/voices). */
     val voices by lazy { app.virgil.engine.audio.VoiceStore.of(java.io.File(appContext.filesDir, "voices")) }
+    /** Escolhas do leitor para o trabalho em lote (só carregando, bateria mínima). */
+    private val batchSettings: kotlinx.coroutines.flow.StateFlow<app.virgil.core.model.power.BatchSettings> by lazy {
+        val flow = kotlinx.coroutines.flow.MutableStateFlow(app.virgil.core.model.power.BatchSettings())
+        appScope.launch { preferences.preferences.collect { flow.value = app.virgil.core.model.power.BatchSettings(it.batchOnlyWhileCharging, it.batchMinBattery) } }
+        flow
+    }
+    /** O app está à vista? (alguma tela iniciada). O trabalho especulativo e o lote param quando o app vai para o segundo plano. */
+    private val appActive: kotlinx.coroutines.flow.StateFlow<Boolean> by lazy {
+        val flow = kotlinx.coroutines.flow.MutableStateFlow(true)
+        (appContext as? android.app.Application)?.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: android.app.Activity) { started++; flow.value = true }
+            override fun onActivityStopped(activity: android.app.Activity) { started = (started - 1).coerceAtLeast(0); flow.value = started > 0 }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
+        flow
+    }
+    private val conditionSource by lazy { app.virgil.engine.translation.AndroidConditionSource(appContext) }
     val pretranslator by lazy { app.virgil.feature.reader.ChapterPretranslator(
             translator, appScope,
             known = app.virgil.feature.reader.KnownWordsFilter { language, keys -> vocabulary.knownKeys(language, keys) },
-            power = app.virgil.feature.reader.DevicePowerPolicy(appContext),
+            // tarefa pedida: respeita "só carregando"; janela da leitura: trabalho especulativo, para primeiro
+            batchGate = app.virgil.engine.translation.BatchGate(conditionSource, batchSettings, appActive, sheddable = false),
+            followGate = app.virgil.engine.translation.BatchGate(conditionSource, batchSettings, appActive, sheddable = true),
+            db = database,
         ) }
     val audioPlayer by lazy { app.virgil.engine.audio.ChapterAudioPlayer() }
     val insights by lazy { BookInsights(database) }

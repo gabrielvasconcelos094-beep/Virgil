@@ -36,6 +36,7 @@ class ChapterPretranslatorTest {
             if (request.text == fail) emit(TranslationEvent.Failed("falhou")) else emit(TranslationEvent.Done("pt:" + request.text, false, 1))
         }
         override fun release() {}
+        override suspend fun cached(requests: List<TranslationRequest>) = requests.map { false }
     }
 
     private fun waitDone(p: ChapterPretranslator) {
@@ -91,13 +92,14 @@ class ChapterPretranslatorTest {
         }
     }
 
-    @Test fun comecaDoBlocoPedidoEParaNoErro() {
+    @Test fun comecaDoBlocoPedidoEUmErroNaoParaOCapitulo() {
         val t = Fake(fail = "late"); val p = ChapterPretranslator(t, CoroutineScope(Dispatchers.Default))
         p.start(1, 0, Language.EN_GB, doc, fromBlock = 1)
         waitDone(p)
         assertThat(t.seen.none { it.text == "Chapter One" }).isTrue()
-        assertThat(p.state.value.error).isEqualTo("falhou")
-        assertThat(p.state.value.finished).isFalse()
+        // um item que falha não derruba o capítulo: o erro fica registrado no parágrafo e a tarefa segue
+        assertThat(p.state.value.finished).isTrue()
+        assertThat(p.state.value.errorItems).isEqualTo(1)
     }
 
     @Test fun semModeloAvisaEmVezDeFingir() {

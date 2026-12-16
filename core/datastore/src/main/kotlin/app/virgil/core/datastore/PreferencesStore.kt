@@ -50,6 +50,8 @@ class PreferencesStore(context: Context) {
         val wordSource = stringPreferencesKey("word_translation_source")
         val translateAhead = booleanPreferencesKey("translate_ahead")
         val knownByReading = booleanPreferencesKey("known_by_reading")
+        val batchCharging = booleanPreferencesKey("batch_only_charging")
+        val batchMinBattery = intPreferencesKey("batch_min_battery")
         val speechAuto = booleanPreferencesKey("speech_auto_play")
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
@@ -95,6 +97,8 @@ class PreferencesStore(context: Context) {
                 wordSource = p[K.wordSource].toEnum(d.wordSource),
                 translateAhead = p[K.translateAhead] ?: d.translateAhead,
                 knownByReading = p[K.knownByReading] ?: d.knownByReading,
+                batchOnlyWhileCharging = p[K.batchCharging] ?: d.batchOnlyWhileCharging,
+                batchMinBattery = (p[K.batchMinBattery] ?: d.batchMinBattery).coerceIn(5, 80),
             )
         }
 
@@ -111,6 +115,8 @@ class PreferencesStore(context: Context) {
     suspend fun setAutoTranslateUnits(value: Boolean) = store.edit { it[K.autoTranslateUnits] = value }
     suspend fun setTranslateAhead(v: Boolean) = store.edit { it[K.translateAhead] = v }
     suspend fun setKnownByReading(v: Boolean) = store.edit { it[K.knownByReading] = v }
+    suspend fun setBatchOnlyWhileCharging(v: Boolean) = store.edit { it[K.batchCharging] = v }
+    suspend fun setBatchMinBattery(v: Int) = store.edit { it[K.batchMinBattery] = v.coerceIn(5, 80) }
     suspend fun setWordSource(value: app.virgil.core.model.WordTranslationSource) = store.edit { it[K.wordSource] = value.name }
     suspend fun setShowIpa(value: Boolean) = store.edit { it[K.speechIpa] = value }
     suspend fun setSpeechRate(value: Float) = store.edit { it[K.speechRate] = value.coerceIn(0.5f, 1.5f) }
