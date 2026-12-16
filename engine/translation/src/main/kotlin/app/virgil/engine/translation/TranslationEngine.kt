@@ -68,6 +68,11 @@ interface Translator {
     fun release()
     /** O leitor abriu um livro em [language]: carregar o modelo antes do primeiro toque. */
     fun warmUp(language: Language) {}
+    /**
+     * Interrompe só o trabalho de fundo em andamento (superaquecimento, bateria): um toque do leitor em curso nunca é cancelado.
+     * O item interrompido não é gravado no cache e o fluxo dele fecha sem resultado.
+     */
+    fun cancelBackground() {}
 }
 
 /**
@@ -102,11 +107,18 @@ class LocalTranslationEngine(
     private var unloadJob: Job? = null
     private val cache = TranslationCache(db, clock)
     private var flushJob: Job? = null
+    /** A geração em curso é de trabalho de fundo (só então [cancelBackground] pode interrompê-la). */
+    private val runningBackground = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Grava o que o trabalho de fundo deixou na fila depois de uma pausa (ou já, se o leitor saiu). */
     private fun scheduleFlush(afterMs: Long = 2_000L) {
         flushJob?.cancel()
         flushJob = scope.launch { delay(afterMs); withContext(Dispatchers.IO) { cache.flush() } }
+    }
+
+    override fun cancelBackground() {
+        // Não mexe em `generation`: quem espera na fila e é do leitor continua valendo.
+        if (runningBackground.get()) session?.cancel()
     }
 
     private val _status = MutableStateFlow<EngineStatus>(EngineStatus.NoModel)
@@ -161,7 +173,8 @@ class LocalTranslationEngine(
                         key, spec.id, request.kind.name, request.language.tag, request.text, outcome.value, null, clock(), clock(),
                         bookId = request.bookId, pinned = request.pin && request.bookId != null,
                     )
-                    val wroteNow = withContext(Dispatchers.IO) { cache.store(entry, deferred = bg) }
+                    // Itens do capítulo pedido de propósito são gravados na hora: o que a tela mostra como "pronto" tem de sobreviver a um fim de processo.
+                    val wroteNow = withContext(Dispatchers.IO) { cache.store(entry, deferred = bg && !request.pin) }
                     if (!wroteNow) scheduleFlush()
                     send(TranslationEvent.Done(outcome.value, fromCache = false, millis = elapsed))
                     if (!bg) history(request, outcome.value, false, elapsed)
@@ -199,13 +212,18 @@ class LocalTranslationEngine(
         val prompt = if (isTerm) Prompts.term(spec.family, r.language, context!!, r.text) else Prompts.text(spec.family, r.language, r.text)
         val maxTokens = if (isTerm) 14 else (s.countTokens(r.text) * 2 + 24).coerceIn(32, 900)
         var lastEmit = 0L
-        val result = s.generate(prompt, maxTokens, Prompts.repeatPenalty(spec.family)) { text ->
-            if (!isTerm) {
-                val now = System.nanoTime()
-                if (now - lastEmit > 80_000_000) { onPartial(PostProcess.text(text)); lastEmit = now }
+        runningBackground.set(r.background)
+        val result = try {
+            s.generate(prompt, maxTokens, Prompts.repeatPenalty(spec.family)) { text ->
+                if (!isTerm) {
+                    val now = System.nanoTime()
+                    if (now - lastEmit > 80_000_000) { onPartial(PostProcess.text(text)); lastEmit = now }
+                }
+                // Para palavras basta a primeira linha.
+                !(isTerm && text.contains('\n') && text.substringBefore('\n').isNotBlank())
             }
-            // Para palavras basta a primeira linha.
-            !(isTerm && text.contains('\n') && text.substringBefore('\n').isNotBlank())
+        } finally {
+            runningBackground.set(false)
         }
         return when (result.status) {
             GenerationStatus.Cancelled -> Outcome.Cancelled
