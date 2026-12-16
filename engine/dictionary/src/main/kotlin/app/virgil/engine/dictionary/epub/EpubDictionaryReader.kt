@@ -21,6 +21,8 @@ import java.util.zip.ZipFile
  * `DictionaryInLanguage`/`DictionaryOutLanguage` em `x-metadata`.
  *
  * Só lê o que a marcação diz: um EPUB comum (sem `idx:entry`) é recusado em vez de ter palavras adivinhadas.
+ * Exceção, o dicionário que perdeu a marcação `idx:` ao ser convertido (ex.: pelo calibre): se o texto tem a forma inconfundível
+ * de verbetes (ver [calibreEntries]) e o idioma de entrada está declarado, os verbetes são lidos dessa forma.
  * As imagens são caminhos dentro do zip; recebem ids sequenciais e o HTML do verbete passa a usar `recindex="N"`,
  * o mesmo vocabulário do leitor de MOBI, para que a camada de exibição seja única.
  */
@@ -69,7 +71,7 @@ object EpubDictionaryReader {
             }
             onProgress(0.25f * (i + 1) / docs.size)
         }
-        if (ordinal == 0L) throw DictionaryFormatException("Este EPUB não tem a marcação de dicionário do Kindle (idx:entry), então não é um dicionário que o Virgil consiga ler.")
+        if (ordinal == 0L) return@use readConverted(zip, docs, onProgress, sink)
 
         // Passagem 2: gera os verbetes.
         val images = HashMap<String, Int>()      // caminho no zip -> id
@@ -97,6 +99,95 @@ object EpubDictionaryReader {
             onProgress(0.25f + 0.75f * (i + 1) / docs.size)
         }
         emitted
+    }
+
+    // ------------------------------------------------------------------ dicionário convertido (sem idx:)
+
+    private fun hasClass(e: Element, names: Set<String>) = e.classNames().any { it in names }
+
+    /** Classes de estilo do EPUB convertido: o calibre troca `<b>`/`<i>`/`<small>` por `span class="…"` e põe o estilo na folha de estilos. */
+    internal class Styles(val bold: Set<String>, val italic: Set<String>, val small: Set<String>) {
+        companion object { val Plain = Styles(setOf("bold"), setOf("italic"), emptySet()) }
+    }
+
+    internal fun convertedStyles(zip: ZipFile): Styles {
+        val bold = HashSet<String>(); val italic = HashSet<String>(); val small = HashSet<String>()
+        val rule = Regex("""\.([A-Za-z0-9_-]+)\s*\{([^}]*)}""")
+        for (e in zip.entries()) {
+            if (!e.name.endsWith(".css", ignoreCase = true) || e.size > 2_000_000) continue
+            val css = zip.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }
+            for (m in rule.findAll(css)) {
+                val name = m.groupValues[1]; val body = m.groupValues[2].lowercase().replace(Regex("\\s+"), " ")
+                if (Regex("""font-weight:\s*(bold|[6-9]00)""").containsMatchIn(body)) bold += name
+                if (Regex("""font-style:\s*italic""").containsMatchIn(body)) italic += name
+                Regex("""font-size:\s*([0-9.]+)em""").find(body)?.groupValues?.get(1)?.toFloatOrNull()?.let { if (it < 0.85f) small += name }
+            }
+        }
+        // sem folha de estilos legível, vale o que o calibre costuma escrever
+        if (bold.isEmpty()) bold += "bold"
+        if (italic.isEmpty()) italic += "italic"
+        return Styles(bold, italic, small)
+    }
+
+    /** O trecho é a palavra-chave de um verbete: um `span` que não é negrito cujo conteúdo todo é um `span` em negrito (aninhado). */
+    private fun isHeadSpan(span: Element, st: Styles): Boolean {
+        if (span.tagName() != "span" || hasClass(span, st.bold)) return false
+        val bold = span.getElementsByTag("span").firstOrNull { hasClass(it, st.bold) } ?: return false
+        return span.text().trim().isNotEmpty() && span.text().trim() == bold.text().trim()
+    }
+
+    /**
+     * Verbetes de um EPUB convertido: `div` cujo primeiro conteúdo é a palavra-chave em negrito (um `span` com um `span` em negrito
+     * dentro) e que não está dentro de outro verbete. Expressões e subsentidos ("♦ …") são `div` filhos e ficam no verbete.
+     * Tabelas de conjugação e textos de apresentação não começam assim e ficam de fora.
+     */
+    internal fun calibreEntries(doc: Document, st: Styles = Styles.Plain): List<Element> {
+        val out = ArrayList<Element>()
+        val seen = HashSet<Element>()
+        for (d in doc.getElementsByTag("div")) {
+            if (d.parents().any { it in seen }) continue
+            val firstChild = d.childNodes().firstOrNull { n -> n !is org.jsoup.nodes.TextNode || n.text().isNotBlank() } as? Element ?: continue
+            if (isHeadSpan(firstChild, st)) { out.add(d); seen.add(d) }
+        }
+        return out
+    }
+
+    /** Devolve ao verbete o negrito, o itálico e o versalete que o calibre moveu para classes (o leitor de verbetes entende `b`, `i` e `small`). */
+    private fun restoreStyles(e: Element, st: Styles) {
+        // do mais interno para o mais externo: reescrever o pai recria os filhos
+        for (sp in e.getElementsByTag("span").toList().asReversed()) {
+            if (sp.parent() == null) continue
+            val b = hasClass(sp, st.bold); val i = hasClass(sp, st.italic); val sm = hasClass(sp, st.small)
+            if (!b && !i && !sm) continue
+            val inner = sp.html()
+            val wrapped = (if (i) "<i>$inner</i>" else inner).let { if (sm) "<small>$it</small>" else it }
+            sp.html(wrapped)
+            sp.tagName(if (b) "b" else "span")
+            if (!b) sp.clearAttributes().also { sp.unwrap() }
+        }
+    }
+
+    private fun readConverted(zip: ZipFile, docs: List<String>, onProgress: (Float) -> Unit, sink: DictionarySink): Int {
+        val styles = convertedStyles(zip)
+        val images = HashMap<String, Int>()
+        val rejected = HashSet<String>()
+        var emitted = 0
+        for ((i, path) in docs.withIndex()) {
+            val doc = parse(zip, path) ?: continue
+            for (e in calibreEntries(doc, styles)) {
+                val heads = e.children().takeWhile { c -> c.tagName() != "div" }.filter { isHeadSpan(it, styles) }
+                val headword = heads.firstOrNull()?.text()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val forms = heads.drop(1).map { it.text().trim() }.filter { it.isNotEmpty() && it != headword }
+                rewriteMedia(e, path, zip, images, rejected, sink)
+                for (a in e.getElementsByTag("a").toList()) a.unwrap()
+                restoreStyles(e, styles)
+                sink.entry(DictEntry(headword, forms.distinct(), emitted.toLong(), e.html()))
+                emitted++
+            }
+            onProgress((i + 1).toFloat() / docs.size)
+        }
+        if (emitted == 0) throw DictionaryFormatException("Este EPUB não tem a marcação de dicionário do Kindle (idx:entry) nem verbetes que o Virgil reconheça, então não é um dicionário que ele consiga ler.")
+        return emitted
     }
 
     // ------------------------------------------------------------------ pacote

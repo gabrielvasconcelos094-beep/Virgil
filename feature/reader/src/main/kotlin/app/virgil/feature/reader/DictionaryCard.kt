@@ -5,6 +5,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -17,9 +18,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,6 +38,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -39,9 +46,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import app.virgil.core.designsystem.component.translationWordTint
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.engine.dictionary.DictionaryHit
+import app.virgil.engine.dictionary.EntryAnalyzer
+import app.virgil.engine.dictionary.Gloss
 import app.virgil.engine.dictionary.DictionarySource
 import app.virgil.engine.dictionary.RichText
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +63,8 @@ internal fun DictionaryBlock(
     hits: List<DictionaryHit>,
     onOpenEntry: (dictionaryId: String, position: Long) -> Unit,
     images: DictionarySource? = null,
+    /** A tradução da palavra neste contexto (a da IA), para destacar no verbete a tradução que corresponde a ela. */
+    contextual: String? = null,
 ) {
     if (hits.isEmpty()) return
     Column {
@@ -72,7 +84,20 @@ internal fun DictionaryBlock(
             val linkColor = Virgil.colors.accentInk
             val gloss = Virgil.colors.primary
             val density = LocalDensity.current
-            val built = remember(hit, linkColor, gloss, density) { styled(hit, linkColor, gloss, density, onOpenEntry) }
+            // traduções x exemplos: só dicionários bilíngues; os de definições e os verbetes sem tradução reconhecida ficam como vieram
+            val digest = remember(hit) { EntryAnalyzer.analyze(hit.body, hit.translating) }
+            var showAll by rememberSaveable(hit.dictionaryId, hit.headword) { mutableStateOf(false) }
+            val view = digest?.let { if (showAll || !it.examplesHidden) it.full else it.compact }
+            val matched = remember(view, contextual) { view?.let { EntryAnalyzer.matching(it.glosses, contextual) }.orEmpty() }
+            if (digest != null && (digest.examplesHidden || digest.summary.size > 1 || digest.full.rich.text.length > SUMMARY_MIN_CHARS)) {
+                val summaryMatched = remember(digest, contextual) { EntryAnalyzer.matching(digest.summary.flatMap { it.glosses }, contextual).map { it.text }.toSet() }
+                SummaryLines(digest.summary, summaryMatched)
+                Spacer(Modifier.height(Spacing.xs))
+            }
+            val shown = remember(hit, view) { if (view != null) hit.copy(body = view.rich) else hit }
+            val tint = translationWordTint()
+            val dim = Virgil.colors.textSecondary
+            val built = remember(shown, linkColor, gloss, density, matched, tint, dim) { styled(shown, linkColor, gloss, density, onOpenEntry, matched, tint, dim) }
             val inline = remember(built, images) {
                 built.images.mapValues { (_, spec) ->
                     InlineTextContent(Placeholder(spec.width, spec.height, PlaceholderVerticalAlign.TextCenter)) {
@@ -100,6 +125,13 @@ internal fun DictionaryBlock(
                     )
                 }
             }
+            if (digest != null && digest.examplesHidden) {
+                Text(
+                    if (showAll) "Ocultar exemplos e expressões" else "Exemplos e expressões",
+                    style = MaterialTheme.typography.labelLarge, color = Virgil.colors.accentInk,
+                    modifier = Modifier.clickable(role = Role.Button) { showAll = !showAll }.padding(vertical = Spacing.sm),
+                )
+            }
         }
         if (hits.size > MAX_HITS) {
             Text("+${hits.size - MAX_HITS} verbetes", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
@@ -108,6 +140,35 @@ internal fun DictionaryBlock(
 }
 
 private const val MAX_HITS = 3
+
+/** Verbetes mais curtos que isto, de uma classe só e sem exemplos, já são o próprio resumo: não repetem a linha de traduções. */
+private const val SUMMARY_MIN_CHARS = 90
+
+/** Uma linha por classe gramatical: "s.m.: tabuado · tablado". A tradução que bate com a da IA vem com o fundo marcado. */
+@Composable
+private fun SummaryLines(summary: List<app.virgil.engine.dictionary.PosSummary>, matched: Set<String>) {
+    val tint = translationWordTint()
+    val primary = Virgil.colors.primary
+    val secondary = Virgil.colors.textSecondary
+    Column {
+        for (row in summary.take(MAX_SUMMARY_ROWS)) {
+            val line = buildAnnotatedString {
+                if (row.pos != null) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = secondary)) { append(row.pos) }
+                    append("  ")
+                }
+                row.glosses.forEachIndexed { i, g ->
+                    if (i > 0) withStyle(SpanStyle(color = secondary)) { append("  ·  ") }
+                    if (g.text in matched) withStyle(SpanStyle(background = tint, color = primary, fontWeight = FontWeight.SemiBold)) { append(g.text) }
+                    else withStyle(SpanStyle(color = primary, fontWeight = FontWeight.Medium)) { append(g.text) }
+                }
+            }
+            Text(line, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private const val MAX_SUMMARY_ROWS = 3
 
 /** Imagens até esta altura (px) são glifos de linha (ex.: símbolos de pronúncia); acima disso são figuras em bloco. */
 internal const val INLINE_IMAGE_MAX_PX = 48
@@ -124,7 +185,7 @@ private const val INLINE_HEIGHT_EM = 1.25f
 private const val BLOCK_MAX_WIDTH_DP = 280f
 private const val BLOCK_MAX_HEIGHT_DP = 180f
 
-internal fun styled(hit: DictionaryHit, linkColor: Color, glossColor: Color, density: Density, onOpen: (String, Long) -> Unit): StyledEntry {
+internal fun styled(hit: DictionaryHit, linkColor: Color, glossColor: Color, density: Density, onOpen: (String, Long) -> Unit, matched: List<Gloss> = emptyList(), tint: Color = Color.Transparent, dim: Color = Color.Unspecified): StyledEntry {
     val rt = hit.body
     val links = rt.spans.filter { it.style == RichText.Style.Link && it.target != null }.sortedBy { it.start }
     val imageAt = rt.images.associateBy { it.start }
@@ -162,8 +223,16 @@ internal fun styled(hit: DictionaryHit, linkColor: Color, glossColor: Color, den
                 RichText.Style.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), s, e)
                 // as traduções que o dicionário marca (lang="…") ganham a cor principal: é o que o olho procura
                 RichText.Style.Lang -> addStyle(SpanStyle(color = glossColor, fontWeight = FontWeight.Medium), s, e)
+                // a tradução reconhecida pela análise do verbete, em destaque; exemplos e rótulos recuam
+                RichText.Style.Gloss -> addStyle(SpanStyle(color = glossColor, fontWeight = FontWeight.Medium), s, e)
+                RichText.Style.Example -> addStyle(SpanStyle(color = dim), s, e)
+                RichText.Style.Label -> addStyle(SpanStyle(color = dim, fontSize = 0.85f.em), s, e)
                 RichText.Style.Link, RichText.Style.Image -> Unit
             }
+        }
+        for (g in matched) {
+            val s = mapped[g.start]; val e = mapped[g.end]
+            if (e > s) addStyle(SpanStyle(background = tint, color = glossColor, fontWeight = FontWeight.SemiBold), s, e)
         }
         for (l in links) {
             addLink(

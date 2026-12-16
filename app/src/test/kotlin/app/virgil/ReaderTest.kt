@@ -487,13 +487,13 @@ class ReaderTest {
         assertThat(saved.single().translation).isEqualTo("respondeu")
     }
 
-    private fun miniLibrary(): app.virgil.engine.dictionary.DictionaryLibrary {
+    private fun miniLibrary(reply: String = "<i>v.</i> responder; <i>n.</i> resposta"): app.virgil.engine.dictionary.DictionaryLibrary {
         val lib = app.virgil.engine.dictionary.DictionaryLibrary(tmp.newFolder(), tmp.newFolder())
         val bytes = MiniMobi.build(
             "Mini EN-PT / Teste", 9, 0x16,
             listOf(
                 MiniMobi.Word("Bennet", "[ˈbɛnɪt] <i>n.</i> <span lang=\"pt\">sobrenome</span>; <span lang=\"pt\">família Bennet</span>"),
-                MiniMobi.Word("reply", "<i>v.</i> responder; <i>n.</i> resposta"),
+                MiniMobi.Word("reply", reply),
             ),
         )
         runBlocking { lib.import("mini.mobi") { java.io.ByteArrayInputStream(bytes) } }
@@ -537,6 +537,44 @@ class ReaderTest {
         assertThat(rows()).isEmpty()
         compose.onNodeWithText("Salvar no vocabulário").performTouchInput { click() }
         compose.waitUntil(5_000) { rows().any { it.translation == "respondeu-ia" } }
+        lib.close()
+    }
+
+    /** Verbete bilíngue: resumo por classe, a tradução que bate com a da IA em destaque, exemplos atrás de um toque (verbete sintético). */
+    @Test fun verbeteBilingueMostraResumoDestaqueEExemplosSobDemanda() {
+        val fake = object : Translator by FakeTranslator() {
+            override fun translate(request: TranslationRequest) = flow {
+                emit(TranslationEvent.Started)
+                emit(TranslationEvent.Done("respondeu", fromCache = false, millis = 5))
+            }
+        }
+        val lib = miniLibrary(
+            "<b>reply</b> ■ <i>v.</i><br/><b>1</b> <span lang=\"pt\">responder</span>; <span lang=\"pt\">retrucar</span> ♦ <i>she did not reply:</i> <span lang=\"pt\">ela não retrucou nada</span>" +
+                "<br/><b>2</b> <span lang=\"pt\">replicar</span><br/>■ <i>n.</i> <span lang=\"pt\">resposta</span>",
+        )
+        compose.setContent {
+            VirgilTheme(ThemeMode.Light) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ReaderRoute(
+                        bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
+                        preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
+                        translator = fake, imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        dictionary = lib,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Mr. Bennet replied that he had not.").fetchSemanticsNodes().isNotEmpty() }
+        openCard()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Exemplos e expressões").fetchSemanticsNodes().isNotEmpty() }
+        // o exemplo está escondido; a linha de resumo traz as traduções por classe
+        compose.onAllNodesWithText("she did not reply:", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("responder", substring = true).fetchSemanticsNodes().isNotEmpty().let { assertThat(it).isTrue() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-resumo.png")
+        compose.onNodeWithText("Exemplos e expressões").performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("she did not reply:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ocultar exemplos e expressões").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/leitor-dicionario-exemplos.png")
         lib.close()
     }
 

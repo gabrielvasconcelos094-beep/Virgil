@@ -146,7 +146,7 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
 
     private fun lookupIn(s: DictionaryStore, meta: DictionaryMeta, key: String, original: String, language: Language): List<DictionaryHit> {
         fun hit(r: EntryRow, lemma: String? = null, approx: Boolean = false) =
-            DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(s, EntryHtml.parse(r.html)), lemma, approx)
+            DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(s, EntryHtml.parse(r.html)), lemma, approx, translating = meta.sourceLanguageId != meta.targetLanguageId)
         // 1) verbete com a própria palavra (o mesmo caso de maiúsculas primeiro: "Turkey" antes de "turkey")
         val direct = s.byKey(key).sortedByDescending { it.headword == original }
         if (direct.isNotEmpty()) return direct.map { hit(it) }
@@ -171,7 +171,7 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
     override suspend fun entryAt(dictionaryId: String, position: Long): DictionaryHit? = withContext(Dispatchers.IO) {
         val meta = _dictionaries.value.firstOrNull { it.id == dictionaryId } ?: return@withContext null
         val r = runCatching { store(dictionaryId).atPosition(position) }.getOrNull() ?: return@withContext null
-        DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(store(dictionaryId), EntryHtml.parse(r.html)))
+        DictionaryHit(meta.id, meta.title, r.headword, withImageSizes(store(dictionaryId), EntryHtml.parse(r.html)), translating = meta.sourceLanguageId != meta.targetLanguageId)
     }
 
     fun close() = synchronized(lock) { open.values.forEach { it.close() }; open.clear() }

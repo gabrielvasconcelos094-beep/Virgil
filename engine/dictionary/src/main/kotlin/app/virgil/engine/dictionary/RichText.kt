@@ -5,8 +5,10 @@ data class RichText(val text: String, val spans: List<Span>) {
     /**
      * [Lang]: trecho marcado com `lang="…"` pelo dicionário (as traduções, quando o dicionário as marca).
      * [Image]: ocupa um único caractere [IMAGE_CHAR] no texto; `target` é o id da imagem.
+     * [Label]: rótulo em versalete do dicionário (`<small>`: área, registro, região; ex.: "NÁUTICA", "[EUA]").
+     * [Gloss] e [Example] não vêm do HTML: a análise do verbete ([EntryDigest]) marca a tradução da palavra e os exemplos/expressões.
      */
-    enum class Style { Bold, Italic, Link, Lang, Image }
+    enum class Style { Bold, Italic, Link, Lang, Image, Label, Gloss, Example }
     /**
      * [target] vale para Link (posição do verbete referenciado) e para Image (id da imagem).
      * [width]/[height] (px) só vêm preenchidos em Image, depois que a biblioteca consulta o dicionário.
@@ -62,6 +64,7 @@ object EntryHtml {
                     }
                     !closing && (name == "b" || name == "strong") -> open += Triple("b", sb.length, null)
                     !closing && (name == "i" || name == "em") -> open += Triple("i", sb.length, null)
+                    !closing && name == "small" -> open += Triple("small", sb.length, null)
                     !closing && name == "span" && Regex("""\blang\s*=""", RegexOption.IGNORE_CASE).containsMatchIn(body) -> open += Triple("lang", sb.length, null)
                     !closing && name == "span" -> open += Triple("span", sb.length, null)
                     closing && name == "span" -> {
@@ -72,6 +75,7 @@ object EntryHtml {
                     !closing && name == "a" -> open += Triple("a", sb.length, Regex("""filepos\s*=\s*"?(\d+)""", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.toLongOrNull())
                     closing && (name == "b" || name == "strong") -> close(open, "b", sb.length, spans, RichText.Style.Bold)
                     closing && (name == "i" || name == "em") -> close(open, "i", sb.length, spans, RichText.Style.Italic)
+                    closing && name == "small" -> close(open, "small", sb.length, spans, RichText.Style.Label)
                     closing && name == "a" -> close(open, "a", sb.length, spans, RichText.Style.Link)
                 }
             } else if (c == '&') {
@@ -103,7 +107,7 @@ object EntryHtml {
         return RichText(text, fixed)
     }
 
-    private fun styleOf(tag: String) = when (tag) { "b" -> RichText.Style.Bold; "i" -> RichText.Style.Italic; "lang" -> RichText.Style.Lang; else -> RichText.Style.Link }
+    private fun styleOf(tag: String) = when (tag) { "b" -> RichText.Style.Bold; "i" -> RichText.Style.Italic; "lang" -> RichText.Style.Lang; "small" -> RichText.Style.Label; else -> RichText.Style.Link }
 
     private fun close(open: ArrayList<Triple<String, Int, Long?>>, tag: String, end: Int, spans: MutableList<RichText.Span>, style: RichText.Style) {
         val k = open.indexOfLast { it.first == tag }

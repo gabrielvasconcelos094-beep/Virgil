@@ -27,6 +27,8 @@ data class DictionaryHit(
     val body: RichText,
     val lemma: String? = null,
     val approximate: Boolean = false,
+    /** Dicionário bilíngue (idioma de saída diferente do de entrada): só nele há traduções para destacar. Os de definições ficam como vieram. */
+    val translating: Boolean = false,
 )
 
 sealed interface ImportState {
