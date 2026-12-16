@@ -388,7 +388,7 @@ private fun ReaderScreen(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .then(if (state.controlsVisible) Modifier else Modifier.navigationBarsPadding())
                     .padding(bottom = barBottom)
-                    .background(Virgil.colors.background.copy(alpha = 0.94f))
+                    .background(Virgil.colors.background)
                     .padding(horizontal = Spacing.screen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -456,7 +456,7 @@ private fun ReaderScreen(
                 onInstallVoice = { openVoiceInstall(context) },
             )
         }
-        "translate" -> ModalBottomSheet(onDismissRequest = { sheet = null; focusBlock = null }, containerColor = Virgil.colors.surface) {
+        "translate" -> ModalBottomSheet(onDismissRequest = { sheet = null; focusBlock = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Virgil.colors.surface) {
             if (pretranslator != null) TranslateSheet(pretranslator, bookId, state, vm, readingBlock, focusBlock, appPrefs.batchOnlyWhileCharging, appPrefs.translateAhead)
         }
         "type" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
@@ -469,7 +469,7 @@ private fun ReaderScreen(
 private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, mode: ReadingMode, modes: List<ReadingMode>, onMode: ((ReadingMode) -> Unit)? = null) {
     var more by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).statusBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(Virgil.colors.background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar à biblioteca") }
             Column(Modifier.weight(1f)) {
@@ -509,7 +509,7 @@ private fun BottomControls(
     state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit, onAudio: () -> Unit, audioActive: Boolean,
     onTranslate: (() -> Unit)? = null, translating: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth().background(Virgil.colors.background.copy(alpha = 0.97f)).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(Virgil.colors.background).navigationBarsPadding()) {
         VirgilDivider()
         Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrev, enabled = state.chapterIndex > 0) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Capítulo anterior") }

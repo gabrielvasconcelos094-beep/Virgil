@@ -173,7 +173,7 @@ private fun BarLegend() {
         item(0.78f, "traduzido"); item(0.38f, "em parte"); item(0.10f, "pendente")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Canvas(Modifier.size(width = 2.dp, height = 12.dp)) { drawRect(accent) }
-            Text("você está aqui", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
+            Text("aqui", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
         }
     }
 }
@@ -224,30 +224,6 @@ internal fun TranslateSheet(
         TranslationBar(cov, st.takeIf { mine }, readingBlock, onSegment = { selected = it }, selectedBlock = current, onStep = ::step, openLabel = "Selecionar o trecho", modifier = Modifier.padding(horizontal = Spacing.screen))
         Box(Modifier.padding(horizontal = Spacing.screen)) { BarLegend() }
 
-        // ---------------------------------------------------------------- trecho escolhido
-        if (doc != null && current != null) {
-            Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(
-                    "“" + doc.blocks.getOrNull(current)?.text.orEmpty().trim().let { if (it.length > 140) it.take(140).trimEnd() + "…" else it } + "”",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VirgilFonts.Literata), color = Virgil.colors.textPrimary,
-                )
-                Text(
-                    "Parágrafo ${(cov?.blocks?.indexOfFirst { it.blockIndex == current } ?: 0) + 1}" + (selectedCov?.let { " · " + stateWord(it) } ?: ""),
-                    style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    if (selectedCov?.complete != true) TonalButton("Traduzir este trecho", onClick = {
-                        if (doc != null && language != null) p.start(bookId, state.chapterIndex, language, doc, fromBlock = current, toBlock = current)
-                    }, compact = true, enabled = canStart)
-                    if (selectedCov?.started == true) TextButton(onClick = {
-                        if (doc != null && language != null) scope.launch { p.forget(bookId, state.chapterIndex, language, doc, current, current) }
-                    }) { Text("Apagar a tradução do trecho", color = Virgil.colors.error) }
-                }
-                if (busyHere) Text("Há uma tradução em andamento. Pause ou cancele para traduzir outro trecho.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
-            }
-        }
-        VirgilDivider(Modifier.padding(horizontal = Spacing.screen))
-
         // ---------------------------------------------------------------- capítulo
         Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             if (mine) {
@@ -296,6 +272,32 @@ internal fun TranslateSheet(
                 )
             }
         }
+
+        VirgilDivider(Modifier.padding(horizontal = Spacing.screen))
+
+        // ---------------------------------------------------------------- trecho escolhido
+        if (doc != null && current != null) {
+            Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(
+                    "“" + doc.blocks.getOrNull(current)?.text.orEmpty().trim().let { if (it.length > 140) it.take(140).trimEnd() + "…" else it } + "”",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VirgilFonts.Literata), color = Virgil.colors.textPrimary,
+                )
+                Text(
+                    "Parágrafo ${(cov?.blocks?.indexOfFirst { it.blockIndex == current } ?: 0) + 1}" + (selectedCov?.let { " · " + stateWord(it) } ?: ""),
+                    style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedCov?.complete != true) TonalButton("Traduzir este trecho", onClick = {
+                        if (doc != null && language != null) p.start(bookId, state.chapterIndex, language, doc, fromBlock = current, toBlock = current)
+                    }, compact = true, enabled = canStart)
+                    if (selectedCov?.started == true) TextButton(onClick = {
+                        if (doc != null && language != null) scope.launch { p.forget(bookId, state.chapterIndex, language, doc, current, current) }
+                    }) { Text("Apagar a tradução do trecho", color = Virgil.colors.error) }
+                }
+                if (busyHere) Text("Há uma tradução em andamento. Pause ou cancele para traduzir outro trecho.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+            }
+        }
+        VirgilDivider(Modifier.padding(horizontal = Spacing.screen))
 
         // ---------------------------------------------------------------- opções
         SectionLabel("Opções")

@@ -151,6 +151,65 @@ class ReaderTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(sentenceText).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** Tradutor com cache próprio: o que foi traduzido fica "pronto" e a barra de tradução o mostra. */
+    private class CachingTranslator : Translator {
+        override val status = MutableStateFlow<EngineStatus>(EngineStatus.Ready(ModelCatalog.TranslateGemma4B))
+        val cache: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        private fun key(r: TranslationRequest) = "${r.kind}|${r.text}|${r.context}"
+        override fun translate(request: TranslationRequest) = flow {
+            cache += key(request); emit(TranslationEvent.Done("pt:" + request.text, false, 1))
+        }
+        override fun release() {}
+        override suspend fun cached(requests: List<TranslationRequest>) = requests.map { key(it) in cache }
+        override suspend fun forget(requests: List<TranslationRequest>) = requests.count { cache.remove(key(it)) }
+    }
+
+    /**
+     * Capturas do leitor reorganizado (renderizadas no computador, não num aparelho): barra de tradução, controles, folha Traduzir,
+     * em claro/escuro, 360 dp e fonte grande.
+     */
+    private fun capturasDoLeitor(tag: String, dark: Boolean, fontScale: Float) {
+        val translator = CachingTranslator()
+        val pre = app.virgil.feature.reader.ChapterPretranslator(translator, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+        val store = BookStore(db, files)
+        val doc = runBlocking { store.chapter(db.books().get(bookId)!!, db.books().chapters(bookId)[0]) }
+        pre.start(bookId, 0, Language.EN_GB, doc, fromBlock = 0, toBlock = 8)
+        awaitMain { !pre.state.value.running }
+        compose.setContent {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale)) {
+                VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        ReaderRoute(
+                            bookId = bookId, store = store, vocabulary = VocabularyRepository(db),
+                            preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
+                            translator = translator, pretranslator = pre,
+                            imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("It is a truth", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { pre.coverage.value?.anyDone == true }
+        compose.waitForIdle(); Thread.sleep(300)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/ux-leitor-barra-$tag.png")
+        compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.5f, 6f)) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Traduzir").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/ux-leitor-controles-$tag.png")
+        compose.onNodeWithText("Traduzir").performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Tradução do capítulo").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/ux-folha-traduzir-$tag.png")
+    }
+
+    @Test fun capturasLeitorClaro() = capturasDoLeitor("claro", dark = false, fontScale = 1f)
+    @Test fun capturasLeitorEscuro() = capturasDoLeitor("escuro", dark = true, fontScale = 1f)
+    @Test fun capturasLeitorFonteGrande() = capturasDoLeitor("fonte-2x", dark = false, fontScale = 2f)
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun capturasLeitor360() = capturasDoLeitor("360dp", dark = false, fontScale = 1f)
+
     /** Modo B: um toque já fala e abre a caixa de marcação; ainda assim nada é marcado sem escolha. */
     @Test fun modoOferecerAbreACaixaNoPrimeiroToqueESemMarcarNada() {
         runBlocking { PreferencesStore(ApplicationProvider.getApplicationContext()).setWordTapMode(app.virgil.core.model.WordTapMode.Offer) }

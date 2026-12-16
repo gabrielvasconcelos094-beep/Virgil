@@ -9,7 +9,7 @@ internal fun PretranslationState.message(): String? = when (phase) {
     JobPhase.Running -> if (throttled) "Tradução em andamento, em ritmo reduzido para não aquecer o dispositivo." else "Tradução em andamento."
     JobPhase.Paused -> pause?.message()
     JobPhase.Interrupted -> "A tradução deste capítulo ficou pela metade. Você pode continuar de onde parou."
-    JobPhase.Finished -> if (errorItems > 0) "Tradução concluída, com $errorItems trechos que o modelo não conseguiu traduzir." else "Tradução concluída."
+    JobPhase.Finished -> if (toBlock != null) "Trecho traduzido." else if (errorItems > 0) "Tradução concluída, com $errorItems trechos que o modelo não conseguiu traduzir." else "Tradução concluída."
     JobPhase.Cancelled -> "Tradução cancelada. O que já foi traduzido continua guardado."
 }
 
