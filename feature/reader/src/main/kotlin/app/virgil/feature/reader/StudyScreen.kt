@@ -245,7 +245,7 @@ internal fun StudyScreen(
                 TextButton(onClick = {
                     val i = Rates.indexOfFirst { abs(it - rate) < 0.01f }
                     vm.setRate(Rates[(i + 1).mod(Rates.size)])
-                }) { Text("${"%.2f".format(rate).trimEnd('0').trimEnd('.', ',')}×", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary) }
+                }) { Text("${app.virgil.core.model.PtFormat.decimal(rate.toDouble(), 2)}×", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary) }
                 Box {
                     IconButton(onClick = { modeMenu = true }) { Icon(Icons.Outlined.AutoStories, "Modo de leitura") }
                     ReadingModeMenu(modeMenu, { modeMenu = false }, state.mode.asReadingMode(), onSwitchMode)

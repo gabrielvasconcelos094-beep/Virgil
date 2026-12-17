@@ -253,6 +253,12 @@ class ReaderViewModel(
         val book = opened ?: return
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            // posição salva além do último capítulo (livro reimportado com outra divisão, por exemplo): vai para o último que existe
+            if (book.chapters.isEmpty()) {
+                _state.update { it.copy(loading = false, error = "Este livro não tem capítulos com texto.") }
+                return@launch
+            }
+            val index = index.coerceIn(0, book.chapters.lastIndex)
             val ch = book.chapters[index]
             val doc = runCatching { store.chapter(book.book, ch) }.getOrElse { e ->
                 _state.update { it.copy(loading = false, error = "Não foi possível abrir o capítulo ${index + 1}.") }

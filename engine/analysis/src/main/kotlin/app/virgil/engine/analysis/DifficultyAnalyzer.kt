@@ -267,7 +267,7 @@ class DifficultyAnalyzer(
         val above8k = m.fractionAbove(8_000) * 100
         out += s.vocabulary to when {
             v95 >= 60_000 -> "Vocabulário muito diversificado: mais de 5% das palavras estão fora das 50 mil formas mais comuns do idioma."
-            else -> "Vocabulário: reconhecer 95% das palavras exige conhecer cerca de ${fmt(v95)} formas frequentes; ${"%.1f".format(above8k).replace('.', ',')}% das palavras estão além das 8 mil mais comuns."
+            else -> "Vocabulário: reconhecer 95% das palavras exige conhecer cerca de ${fmt(v95)} formas frequentes; ${app.virgil.core.model.PtFormat.decimal(above8k.toDouble(), 1)}% das palavras estão além das 8 mil mais comuns."
         }
         val mean = m.meanSentenceLength
         val longPct = if (m.sentences == 0) 0 else m.longSentences * 100 / m.sentences
@@ -328,7 +328,7 @@ class DifficultyAnalyzer(
         return n
     }
 
-    private fun fmt(n: Int) = "%,d".format(n).replace(',', '.')
+    private fun fmt(n: Int) = app.virgil.core.model.PtFormat.thousands(n.toLong())
 
     companion object {
         /** Versão do analisador: mudar força nova análise dos livros já analisados. */

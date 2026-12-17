@@ -1,15 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Backup na nuvem (limite de ~25 MB por app): só banco e preferências. Livros, modelos, vozes e áudios são grandes demais.
+<!-- Backup na nuvem (limite de ~25 MB por app): só banco e preferências. Livros, modelos, vozes, áudios e dicionários são grandes demais
+     (um dicionário grande passa sozinho do limite, e aí o Android pula o backup inteiro, vocabulário junto).
      Transferência entre aparelhos (cabo/Wi-Fi, Android 12+): sem limite, então modelos, vozes e áudios acompanham o usuário;
-     só o que muda de pasta ou de ABI (nada aqui) ficaria de fora. A cópia de segurança sob controle do usuário é a
-     exportação em Modelos e armazenamento. -->
+     só o que muda de pasta ou de ABI (nada aqui) ficaria de fora. A cópia de segurança sob controle do usuário fica
+     em Configurações › Cópia de segurança (dados do leitor) e em Modelos e armazenamento (modelos e vozes). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="books/" />
         <exclude domain="file" path="models/" />
         <exclude domain="file" path="voices/" />
         <exclude domain="file" path="audio/" />
+        <exclude domain="file" path="dictionaries/" />
+        <exclude domain="file" path="restore/" />
     </cloud-backup>
     <device-transfer>
+        <!-- restauração em andamento e a cópia "anterior" são deste aparelho -->
+        <exclude domain="file" path="restore/" />
     </device-transfer>
 </data-extraction-rules>

@@ -130,7 +130,7 @@ fun DictionarySettingsRoute(
 
         Spacer(Modifier.height(Spacing.md))
         Text(
-            "A tradução curta da palavra (IA, dicionário ou desligada) se escolhe em Ajustes › Tradução ao tocar numa palavra.",
+            "Ao tocar numa palavra, o cartão mostra primeiro a tradução no contexto (IA, quando há modelo instalado) e, logo abaixo, o verbete dos dicionários ativos, com as traduções marcadas.",
             style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             modifier = Modifier.padding(horizontal = Spacing.lg),
         )
@@ -161,7 +161,7 @@ private fun DictionaryRow(d: DictionaryMeta, onToggle: (Boolean) -> Unit, onRemo
                     append(plural(d.entryCount, "verbete", "verbetes"))
                     if (d.formCount > 0) append(" · ${plural(d.formCount, "forma flexionada", "formas flexionadas")}")
                     if (d.imageCount > 0) append(" · ${plural(d.imageCount, "imagem", "imagens")}")
-                    append(" · %.1f MB".format(d.sizeBytes / 1_048_576.0))
+                    append(" · ${app.virgil.core.model.PtFormat.bytes(d.sizeBytes)}")
                 },
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             )

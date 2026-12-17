@@ -137,8 +137,8 @@ fun ReadingControls(
     }
     ChipRow { ReadingFont.entries.forEach { f -> QuietChip(f.labelPt, r.font == f) { onChange(r.copy(font = f)) } } }
     ThinSlider("Tamanho da letra", { "${it.toInt()} pt" }, r.fontSizeSp, 14f..30f, 15, { onChange(r.copy(fontSizeSp = it)) })
-    ThinSlider("Entrelinha", { "%.2f".format(it) }, r.lineHeight, 1.2f..2.0f, 15, { onChange(r.copy(lineHeight = it)) })
-    ThinSlider("Espaço entre parágrafos", { if (it < 0.05f) "recuo" else "%.1f".format(it) }, r.paragraphSpacingEm, 0f..1.6f, 15, { onChange(r.copy(paragraphSpacingEm = it)) })
+    ThinSlider("Entrelinha", { app.virgil.core.model.PtFormat.decimal(it.toDouble(), 2) }, r.lineHeight, 1.2f..2.0f, 15, { onChange(r.copy(lineHeight = it)) })
+    ThinSlider("Espaço entre parágrafos", { if (it < 0.05f) "recuo" else app.virgil.core.model.PtFormat.decimal(it.toDouble(), 1) }, r.paragraphSpacingEm, 0f..1.6f, 15, { onChange(r.copy(paragraphSpacingEm = it)) })
     ThinSlider("Margens", { "${it.toInt()} dp" }, r.horizontalMarginDp.toFloat(), 12f..48f, 8, { onChange(r.copy(horizontalMarginDp = it.toInt())) })
     ChipRow {
         QuietChip("Alinhado à esquerda", r.align == TextAlign.Start) { onChange(r.copy(align = TextAlign.Start)) }

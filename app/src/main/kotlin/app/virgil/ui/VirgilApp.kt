@@ -64,6 +64,7 @@ import kotlin.reflect.KClass
 @Serializable data class StudyDest(val bookId: Long, val mode: String, val chapter: Int, val offset: Int)
 @Serializable object TranslationDest
 @Serializable object AudioLibraryDest
+@Serializable object BackupDest
 @Serializable data class BookDetailsDest(val bookId: Long)
 @Serializable data class ReaderDest(val bookId: Long)
 
@@ -190,6 +191,7 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                         translationSummary = translationSummary(container),
                         onOpenAudioLibrary = { nav.navigate(AudioLibraryDest) },
                         audioSummary = audioSummary(container),
+                        onOpenBackup = { nav.navigate(BackupDest) },
                     )
                 }
             }
@@ -255,6 +257,15 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     app.virgil.feature.settings.DictionarySettingsRoute(container.dictionaries, container.preferences, container.appScope, onBack = { nav.popBackStack() })
                 }
             }
+            composable<BackupDest> {
+                SafeArea(includeBottom = true) {
+                    app.virgil.feature.settings.BackupRoute(
+                        container.backupController,
+                        onRestart = { app.virgil.RestartActivity.restart(context) },
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+            }
             composable<LicensesDest> { SafeArea(includeBottom = true) { LicensesScreen(onBack = { nav.popBackStack() }) } }
         }
     }
@@ -278,5 +289,5 @@ private fun dictionarySummary(container: AppContainer): String? {
     val list by container.dictionaries.dictionaries.collectAsState()
     if (list.isEmpty()) return null
     val active = list.count { it.enabled }
-    return "$active de ${list.size} ativo${if (active == 1) "" else "s"} · " + "%,d verbetes".format(list.filter { it.enabled }.sumOf { it.entryCount })
+    return "$active de ${list.size} ativo${if (active == 1) "" else "s"} · " + "${app.virgil.core.model.PtFormat.thousands(list.filter { it.enabled }.sumOf { it.entryCount }.toLong())} verbetes"
 }

@@ -160,6 +160,30 @@ class ScreenshotTest {
         }
     }
 
+    /** Área sintética da cópia de segurança: um banco de 3,2 MB, livros, dois dicionários e uma cópia anterior guardada. */
+    private fun backupController(name: String): app.virgil.feature.settings.BackupController {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val root = java.io.File(ctx.cacheDir, "shots-$name").apply { deleteRecursively(); mkdirs() }
+        fun file(path: String, bytes: Int) = java.io.File(root, path).apply { parentFile!!.mkdirs(); writeBytes(ByteArray(bytes)) }
+        val db = file("databases/virgil.db", 3_200_000)
+        file("books/1/livro.epub", 840_000); file("books/2/livro.epub", 1_250_000)
+        file("dictionaries/en-pt.db", 41_000_000); file("dictionaries/fr-pt.db", 23_500_000)
+        file("restore/anterior/database/virgil.db", 2_900_000)
+        val backup = app.virgil.core.data.backup.UserDataBackup(root, db, app.virgil.core.database.VirgilDatabase.VERSION, "1.4.0")
+        return app.virgil.feature.settings.BackupController(backup, kotlinx.coroutines.GlobalScope) { _, _, _ -> 0L }
+    }
+
+    @Test fun copiaDeSeguranca() {
+        val controller = backupController("backup")
+        shot("copia-seguranca") { app.virgil.feature.settings.BackupRoute(controller, onRestart = {}, onBack = {}) }
+    }
+
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun copiaDeSeguranca360() {
+        val controller = backupController("backup360")
+        shot("copia-seguranca-360dp", listOf(false), scroll = true) { app.virgil.feature.settings.BackupRoute(controller, onRestart = {}, onBack = {}) }
+    }
+
     @Test fun dicionarios() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val lib = app.virgil.engine.dictionary.DictionaryLibrary(java.io.File(ctx.cacheDir, "shots-dicts").apply { deleteRecursively(); mkdirs() }, java.io.File(ctx.cacheDir, "shots-cache"))

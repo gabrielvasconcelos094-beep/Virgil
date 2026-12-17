@@ -105,4 +105,30 @@ class AppContainer(context: Context) {
     /** Dicionários Kindle importados pelo usuário (um arquivo SQLite por dicionário). */
     val dictionaries by lazy { app.virgil.engine.dictionary.DictionaryLibrary(java.io.File(appContext.filesDir, "dictionaries"), appContext.cacheDir) }
     val ipa by lazy { app.virgil.engine.speech.AssetIpaSource(appContext) }
+
+    /** Cópia de segurança dos dados do leitor (Ajustes › Cópia de segurança). */
+    val userData by lazy { userDataBackup(appContext) }
+    val backupController by lazy {
+        app.virgil.feature.settings.BackupController(userData, appScope) { out, includeDictionaries, onProgress ->
+            exportUserData(database, userData, out, includeDictionaries, onProgress)
+        }
+    }
+
+    companion object {
+        /** Exporta com o banco aberto: grava o diário WAL no banco e trava as gravações enquanto o par banco + diário é copiado. */
+        fun exportUserData(
+            database: VirgilDatabase, backup: app.virgil.core.data.backup.UserDataBackup,
+            out: java.io.OutputStream, includeDictionaries: Boolean, onProgress: (Long) -> Unit,
+        ): Long {
+            runCatching { database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() } }
+            return backup.export(out, includeDictionaries, { block -> database.runInTransaction(Runnable { block() }) }, onProgress)
+        }
+
+        fun userDataBackup(context: Context): app.virgil.core.data.backup.UserDataBackup {
+            val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+            return app.virgil.core.data.backup.UserDataBackup(
+                context.filesDir, context.getDatabasePath(VirgilDatabase.NAME), VirgilDatabase.VERSION, version,
+            )
+        }
+    }
 }

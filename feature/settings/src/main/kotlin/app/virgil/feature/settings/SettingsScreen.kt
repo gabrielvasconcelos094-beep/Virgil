@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -77,7 +78,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
 @Composable
-fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, vocabulary: app.virgil.core.data.VocabularyRepository? = null, savedData: app.virgil.core.data.SavedDataRepository? = null, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null, onOpenAudioLibrary: () -> Unit = {}, audioSummary: String? = null) {
+fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileRepository, vocabulary: app.virgil.core.data.VocabularyRepository? = null, savedData: app.virgil.core.data.SavedDataRepository? = null, onBack: () -> Unit, onOpenLicenses: () -> Unit, onOpenTranslation: () -> Unit = {}, translationSummary: String? = null, onWidgetChanged: () -> Unit = {}, onOpenSpeech: () -> Unit = {}, onOpenDictionaries: () -> Unit = {}, dictionarySummary: String? = null, onOpenAudioLibrary: () -> Unit = {}, audioSummary: String? = null, onOpenBackup: () -> Unit = {}) {
     val prefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = null)
     val profiles by remember(profileRepo) { profileRepo.profiles() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -112,6 +113,7 @@ fun SettingsRoute(prefsRepo: PreferencesRepository, profileRepo: ProfileReposito
         dictionarySummary = dictionarySummary,
         onOpenAudioLibrary = onOpenAudioLibrary,
         audioSummary = audioSummary,
+        onOpenBackup = onOpenBackup,
         translationSummary = translationSummary,
         onWidgetRefresh = { scope.launch { prefsRepo.update { setWidgetRefresh(it) }; onWidgetChanged() } },
         onWidgetTheme = { scope.launch { prefsRepo.update { setWidgetTheme(it) }; onWidgetChanged() } },
@@ -140,6 +142,7 @@ fun SettingsScreen(
     dictionarySummary: String? = null,
     onOpenAudioLibrary: () -> Unit = {},
     audioSummary: String? = null,
+    onOpenBackup: () -> Unit = {},
     translationSummary: String? = null,
     onWidgetRefresh: (WidgetRefresh) -> Unit = {},
     onWidgetTheme: (WidgetTheme) -> Unit = {},
@@ -183,6 +186,16 @@ fun SettingsScreen(
                 Icons.AutoMirrored.Outlined.VolumeUp, "Áudios gerados",
                 audioSummary ?: "Áudios de capítulo criados no aparelho, para ouvir sem internet.",
                 onOpenAudioLibrary,
+            )
+        }
+
+        Divider()
+        SectionLabel("Seus dados")
+        SettingsGroup {
+            NavRow(
+                Icons.Outlined.SettingsBackupRestore, "Cópia de segurança",
+                "Exporte livros, vocabulário, revisões, progresso e preferências num arquivo, e restaure em outro aparelho.",
+                onOpenBackup,
             )
         }
 
@@ -280,7 +293,11 @@ fun SettingsScreen(
         Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text(
                 "Cada tradução fica salva em arquivo no aparelho (não na memória) e é reaproveitada quando você toca na mesma palavra com a mesma frase. " +
-                    "${storage.total} guardadas, cerca de ${formatBytes(storage.approxBytes)}; ${storage.pinned} de capítulos traduzidos de propósito, que o app não apaga sozinho.",
+                    when {
+                        storage.total == 0 -> "Nenhuma guardada ainda."
+                        storage.pinned == 0 -> "Guardadas: ${storage.total}, cerca de ${formatBytes(storage.approxBytes)}."
+                        else -> "Guardadas: ${storage.total}, cerca de ${formatBytes(storage.approxBytes)}. Dessas, ${storage.pinned} são de capítulos que você mandou traduzir, e o app não as apaga sozinho."
+                    },
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -292,7 +309,9 @@ fun SettingsScreen(
         Divider()
         SectionLabel("Widget da tela inicial")
         Text("Mostra uma palavra do seu vocabulário. Para adicioná-lo, toque e segure na tela inicial do Android e escolha Widgets → Virgil.", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+        Text("Trocar a palavra", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = Spacing.screen, end = Spacing.screen, top = Spacing.md, bottom = Spacing.xs))
         ChipRow { WidgetRefresh.entries.forEach { r -> QuietChip(r.labelPt, prefs.widgetRefresh == r) { onWidgetRefresh(r) } } }
+        Text("Cores do widget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = Spacing.screen, end = Spacing.screen, top = Spacing.sm, bottom = Spacing.xs))
         ChipRow { WidgetTheme.entries.forEach { t -> QuietChip(t.labelPt, prefs.widgetTheme == t) { onWidgetTheme(t) } } }
         SwitchRow("Mostrar a frase do livro", "Quando o widget tiver espaço", prefs.widgetShowExample) { onWidgetExample(it) }
 
@@ -333,8 +352,4 @@ private fun ReadingPreview(r: ReadingPreferences) {
 private fun Divider() = VirgilDivider(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.lg))
 
 
-private fun formatBytes(b: Long): String = when {
-    b >= 1_000_000 -> "%.1f MB".format(java.util.Locale.US, b / 1_000_000.0)
-    b >= 1_000 -> "${b / 1_000} KB"
-    else -> "$b B"
-}
+private fun formatBytes(b: Long): String = app.virgil.core.model.PtFormat.bytes(b)

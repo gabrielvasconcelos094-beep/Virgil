@@ -59,7 +59,7 @@ fun BookDetailsScreen(d: BookDetails, onBack: () -> Unit, onRead: () -> Unit, on
             d.author?.let { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontFamily = VirgilFonts.Literata), color = Virgil.colors.textSecondary) }
             Spacer(Modifier.height(Spacing.sm))
             Text(
-                listOfNotNull(d.variant ?: d.language?.displayNamePt, "${d.chapterCount} capítulos", if (d.words > 0) "%,d palavras".format(d.words).replace(',', '.') else null, d.publishedDate?.take(4)).joinToString(" · "),
+                listOfNotNull(d.variant ?: d.language?.displayNamePt, "${d.chapterCount} capítulos", if (d.words > 0) "${app.virgil.core.model.PtFormat.thousands(d.words.toLong())} palavras" else null, d.publishedDate?.take(4)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
             )
             Spacer(Modifier.height(Spacing.lg))
@@ -121,8 +121,8 @@ fun BookDetailsScreen(d: BookDetails, onBack: () -> Unit, onRead: () -> Unit, on
             Indicator("Expressões e estilo", m.scores.style)
             Text(
                 "Cada barra mostra o nível que o modelo estimaria se só aquele aspecto se afastasse da média. " +
-                    "Frases médias de ${"%.0f".format(m.meanSentenceLength)} palavras · ${"%.1f".format(m.above8kPercent).replace('.', ',')}% de palavras além das 8 mil mais comuns · " +
-                    "diversidade lexical (MTLD) ${"%.0f".format(m.mtld)} · ${"%.1f".format(m.idiomsPer1000 + m.similesPer1000).replace('.', ',')} expressões ou comparações a cada mil palavras.",
+                    "Frases médias de ${"%.0f".format(m.meanSentenceLength)} palavras · ${app.virgil.core.model.PtFormat.decimal(m.above8kPercent.toDouble(), 1)}% de palavras além das 8 mil mais comuns · " +
+                    "diversidade lexical (MTLD) ${"%.0f".format(m.mtld)} · ${app.virgil.core.model.PtFormat.decimal((m.idiomsPer1000 + m.similesPer1000).toDouble(), 1)} expressões ou comparações a cada mil palavras.",
                 style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs),
             )

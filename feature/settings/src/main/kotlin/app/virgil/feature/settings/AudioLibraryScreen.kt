@@ -49,9 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-internal fun formatSize(bytes: Long): String =
-    if (bytes >= 1_000_000_000) String.format(Locale.forLanguageTag("pt-BR"), "%.2f GB", bytes / 1e9)
-    else String.format(Locale.forLanguageTag("pt-BR"), "%.1f MB", bytes / 1e6)
+internal fun formatSize(bytes: Long): String = app.virgil.core.model.PtFormat.bytes(bytes)
 
 internal fun formatClock(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
 

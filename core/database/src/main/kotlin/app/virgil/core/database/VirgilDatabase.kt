@@ -35,7 +35,7 @@ import app.virgil.core.database.entity.TranslationCacheEntity
 import app.virgil.core.database.entity.VocabularyEntity
 
 @Database(
-    version = 7,
+    version = VirgilDatabase.VERSION,
     exportSchema = true,
     entities = [
         BookEntity::class, ChapterEntity::class, TocEntryEntity::class, ReadingPositionEntity::class,
@@ -66,6 +66,8 @@ abstract class VirgilDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "virgil.db"
+        /** Versão do esquema (também lida pela cópia de segurança, para recusar cópias de versões mais novas). */
+        const val VERSION = 7
 
         @Volatile private var instance: VirgilDatabase? = null
 

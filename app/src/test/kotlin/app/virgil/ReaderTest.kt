@@ -919,6 +919,16 @@ class ReaderTest {
         }
     }
 
+    /** Posição salva além do último capítulo (livro reimportado com menos capítulos): abre o último, sem travar. */
+    @Test fun posicaoAlemDoUltimoCapituloAbreOUltimo() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        runBlocking { db.books().savePosition(app.virgil.core.database.entity.ReadingPositionEntity(bookId, 99, 5, System.currentTimeMillis())) }
+        val vm = app.virgil.feature.reader.ReaderViewModel(bookId, BookStore(db, files), VocabularyRepository(db), PreferencesRepository(PreferencesStore(ctx)), null)
+        awaitMain { vm.state.value.doc != null || vm.state.value.error != null }
+        assertThat(vm.state.value.error).isNull()
+        assertThat(vm.state.value.chapterIndex).isEqualTo(vm.state.value.chapterCount - 1)
+    }
+
     @Test fun retomaNaPosicaoSalva() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val store = BookStore(db, files)

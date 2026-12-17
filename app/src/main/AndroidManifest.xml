@@ -48,6 +48,28 @@
                 android:resource="@xml/vocabulary_widget_info" />
         </receiver>
 
+        <!-- Reinício depois de preparar uma restauração da cópia de segurança (processo à parte, sem interface). -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- WorkManager começa sob demanda (VirgilApplication é Configuration.Provider): assim nenhum trabalho em
+             segundo plano abre o banco antes de uma restauração pendente ser aplicada na abertura do app. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

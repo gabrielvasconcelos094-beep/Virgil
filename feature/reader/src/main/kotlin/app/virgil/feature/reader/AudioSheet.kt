@@ -73,7 +73,7 @@ private fun voiceLabel(engine: AudioEngine, voiceId: String) = when {
     else -> voiceId
 }
 
-private fun size(bytes: Long) = String.format(Locale.forLanguageTag("pt-BR"), "%.1f MB", bytes / 1e6)
+private fun size(bytes: Long) = app.virgil.core.model.PtFormat.bytes(bytes)
 private fun clock(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
 
 /**
