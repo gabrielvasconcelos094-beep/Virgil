@@ -19,9 +19,10 @@ class BackupFormatException(message: String) : IOException(message)
  * preferências (o banco inteiro, os arquivos dos livros e as preferências), e, se o leitor quiser, os dicionários.
  * Modelos, vozes e áudios de capítulo têm a própria exportação e ficam de fora.
  *
- * A restauração acontece em duas etapas. [stage] confere e descompacta o arquivo numa área à parte, sem tocar em nada.
- * [applyPending] roda na abertura do app, antes de o banco e as preferências serem abertos: guarda os dados atuais em
- * `restore/anterior` (para voltar atrás com [stageUndo]) e põe os da cópia no lugar.
+ * A restauração acontece em três etapas. [stage] confere e descompacta o arquivo numa área à parte, sem tocar em nada.
+ * [confirmStaged] marca a restauração como pedida (só depois de o leitor confirmar). [applyPending] roda na abertura do
+ * app, antes de o banco e as preferências serem abertos: guarda os dados atuais em `restore/anterior` (para voltar atrás
+ * com [stageUndo]) e põe os da cópia no lugar. Uma cópia conferida mas não confirmada é descartada na abertura.
  */
 class UserDataBackup(
     private val filesDir: File,
@@ -37,6 +38,10 @@ class UserDataBackup(
     private val staged = File(restoreRoot, "staged")
     private val stagedReady = File(restoreRoot, "staged.pronto")
     private val previous = File(restoreRoot, "anterior")
+    private val resultFile = File(restoreRoot, "resultado")
+
+    /** O que aconteceu na última aplicação de uma restauração (mostrado uma vez na tela). */
+    enum class ApplyResult { NOTHING, APPLIED, FAILED }
 
     class Manifest(val appVersion: String, val dbVersion: Int, val createdAt: Long, val includesDictionaries: Boolean)
     class Staged(val manifest: Manifest?, val bytes: Long)
@@ -121,8 +126,9 @@ class UserDataBackup(
             if (!db.isFile || !isSqlite(db)) throw BackupFormatException("A cópia está incompleta: falta o banco de dados.")
             val version = sqliteUserVersion(db)
             if (version > currentDbVersion) throw BackupFormatException("Esta cópia foi feita por uma versão mais nova do Virgil. Atualize o app para restaurá-la.")
-            if (!tmp.renameTo(staged)) throw IOException("Não foi possível preparar a restauração.")
-            stagedReady.writeText(clock().toString())
+            // a marca vem antes da pasta: nunca existe uma área preparada sem dizer o que ela é
+            stagedReady.writeText(CHECKED)
+            if (!tmp.renameTo(staged)) { stagedReady.delete(); throw IOException("Não foi possível preparar a restauração.") }
             return Staged(manifestOf(m), bytes)
         } catch (e: Throwable) {
             tmp.deleteRecursively()
@@ -131,18 +137,35 @@ class UserDataBackup(
         }
     }
 
-    /** Há uma restauração (ou a volta aos dados anteriores) esperando a próxima abertura do app? */
-    fun hasPending(): Boolean = stagedReady.isFile && staged.isDirectory
+    private fun marker(): String? = runCatching { stagedReady.readText() }.getOrNull()
+
+    /** O leitor confirmou a restauração conferida por [stage]: ela será aplicada na próxima abertura do app. */
+    fun confirmStaged(): Boolean {
+        if (!staged.isDirectory || marker() != CHECKED) return false
+        stagedReady.writeText(CONFIRMED)
+        return true
+    }
+
+    /** Há uma restauração confirmada (ou a volta aos dados anteriores) esperando a próxima abertura do app? */
+    fun hasPending(): Boolean = staged.isDirectory && marker().let { it == CONFIRMED || it == UNDO }
 
     /** Desiste da restauração preparada. Se era a volta aos dados anteriores, eles voltam a ficar guardados (nada se perde). */
     fun cancelStaged() {
-        val undo = runCatching { stagedReady.readText() }.getOrNull() == UNDO
-        if (undo && staged.isDirectory && !previous.exists()) staged.renameTo(previous)
+        val m = marker()
+        // sem marca não se sabe o que é: na dúvida, guarda como "anterior" em vez de apagar
+        if ((m == UNDO || m == null) && staged.isDirectory && !previous.exists()) staged.renameTo(previous)
         stagedReady.delete(); staged.deleteRecursively(); File(restoreRoot, "staged.tmp").deleteRecursively()
     }
 
-    /** A restauração preparada é a volta aos dados de antes da última restauração? */
-    fun pendingIsUndo(): Boolean = hasPending() && runCatching { stagedReady.readText() }.getOrNull() == UNDO
+    /** A restauração preparada é a volta aos dados anteriores? */
+    fun pendingIsUndo(): Boolean = hasPending() && marker() == UNDO
+
+    /** Lê e apaga o resultado da última restauração aplicada (null se não houve nenhuma desde a última leitura). */
+    fun takeLastResult(): ApplyResult? {
+        val r = runCatching { ApplyResult.valueOf(resultFile.readText().trim()) }.getOrNull()
+        resultFile.delete()
+        return r
+    }
 
     fun hasPrevious(): Boolean = previous.isDirectory && (previous.listFiles()?.isNotEmpty() == true)
 
@@ -154,18 +177,27 @@ class UserDataBackup(
     fun stageUndo(): Boolean {
         if (!hasPrevious()) return false
         cancelStaged()
-        if (!previous.renameTo(staged)) return false
-        stagedReady.writeText(UNDO)
+        // a marca vem antes de mover: se o app morrer no meio, a pasta volta a ser "anterior" (ver cancelStaged)
+        restoreRoot.mkdirs(); stagedReady.writeText(UNDO)
+        if (!previous.renameTo(staged)) { stagedReady.delete(); return false }
         return true
     }
 
     /**
      * Na abertura do app, antes do banco e das preferências: se há uma restauração pronta, guarda os dados atuais em
      * `restore/anterior` e põe os da cópia no lugar. Se algo falhar no meio, desfaz as trocas já feitas.
-     * Devolve true se trocou os dados.
+     * Uma cópia conferida mas não confirmada pelo leitor é descartada sem tocar em nada. O resultado também fica gravado
+     * para a tela mostrar ([takeLastResult]).
      */
-    fun applyPending(): Boolean {
-        if (!stagedReady.isFile || !staged.isDirectory) { stagedReady.delete(); return false }
+    fun applyPending(): ApplyResult {
+        if (!staged.isDirectory) { stagedReady.delete(); return ApplyResult.NOTHING }
+        if (!hasPending()) { cancelStaged(); return ApplyResult.NOTHING }
+        val result = swap()
+        runCatching { restoreRoot.mkdirs(); resultFile.writeText(result.name) }
+        return result
+    }
+
+    private fun swap(): ApplyResult {
         val prevTmp = File(restoreRoot, "anterior.tmp").apply { deleteRecursively(); mkdirs() }
         val moves = ArrayList<Pair<File, File>>()
         fun move(from: File, to: File) {
@@ -202,13 +234,14 @@ class UserDataBackup(
                 from.parentFile?.mkdirs()
                 if (!to.renameTo(from)) { if (to.isDirectory) to.copyRecursively(from, true) else to.copyTo(from, true) }
             }
-            stagedReady.delete(); staged.deleteRecursively(); prevTmp.deleteRecursively()
-            return false
+            // se era a volta aos dados anteriores, a pasta continua guardada como "anterior"
+            cancelStaged(); prevTmp.deleteRecursively()
+            return ApplyResult.FAILED
         }
         previous.deleteRecursively()
         prevTmp.renameTo(previous)
         stagedReady.delete(); staged.deleteRecursively()
-        return true
+        return ApplyResult.APPLIED
     }
 
     // ------------------------------------------------------------------ utilidades
@@ -228,6 +261,8 @@ class UserDataBackup(
         const val PREFS_NAME = "virgil_prefs.preferences_pb"
         private const val MANIFEST = "manifest.properties"
         private const val UNDO = "desfazer"
+        private const val CHECKED = "conferido"
+        private const val CONFIRMED = "confirmado"
         private val ALLOWED = listOf("database/", "datastore/", "books/", "dictionaries/")
 
         internal fun isSqlite(f: File): Boolean = f.inputStream().use { i ->

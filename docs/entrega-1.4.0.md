@@ -25,7 +25,7 @@ A tela mostra o tamanho aproximado e uma barra de progresso. A cópia do banco �
 
 **Restaurar de um arquivo** funciona em três passos:
 1. O arquivo é conferido antes de qualquer coisa mudar. A conferência recusa um .zip que não é do Virgil, um arquivo corrompido, uma cópia sem banco, uma cópia de versão mais nova e caminhos perigosos dentro do .zip.
-2. Você confirma vendo a data da cópia e a versão do Virgil que a gerou.
+2. Você confirma vendo a data da cópia e a versão do Virgil que a gerou. Sem a confirmação nada acontece: se você sair do app com a pergunta aberta, a cópia conferida é descartada na próxima abertura e seus dados ficam como estão.
 3. O app reinicia e a troca acontece antes de o banco abrir.
 
 Os dados que você tinha **não são apagados**: ficam guardados no aparelho, e "Voltar a esses dados" desfaz a restauração. A cópia anterior só some quando você toca em "Apagar".
@@ -33,19 +33,25 @@ Os dados que você tinha **não são apagados**: ficam guardados no aparelho, e 
 Fica de fora: modelos, vozes e áudios de capítulo (eles já têm exportação própria em Modelos e armazenamento).
 
 ## Testes
-- `UserDataBackupTest` (6 testes) cobre a ida e volta, a desistência, o desfazer e as recusas.
-- `UserDataBackupAppTest` usa o banco Room real, o DataStore e os arquivos de livros, pelo mesmo caminho da tela. O teste:
+- `UserDataBackupTest` (8 testes) cobre:
+  - a ida e volta, a desistência e o desfazer;
+  - as recusas de arquivos inválidos;
+  - uma cópia conferida mas não confirmada, que não é aplicada;
+  - uma volta interrompida no meio, que não perde os dados anteriores.
+- `UserDataBackupAppTest` usa o banco Room real, o arquivo de preferências e os arquivos de livros, pela mesma função de exportação do app. O teste:
   1. exporta;
   2. muda tudo depois da cópia;
   3. restaura e confere que voltou exatamente ao que foi exportado;
   4. desfaz e confere que voltou ao estado de antes da restauração.
 - `PtFormatTest` cobre a formatação pt-BR.
-- Suíte completa (22 módulos): **361 testes, 0 falhas** (18 ignorados: dependem dos seus arquivos reais).
+- Suíte completa (22 módulos): **363 testes, 0 falhas** (18 ignorados: dependem dos seus arquivos reais).
 - Novas capturas: `copia-seguranca-claro`, `copia-seguranca-escuro` e `copia-seguranca-360dp-claro`, com dados sintéticos.
 
 ## Limites honestos
 - O reinício depois da restauração, a gravação pelo seletor de arquivos do Android e a restauração num segundo aparelho não foram testados num celular. Os testes rodam no computador (Robolectric).
-- Se a restauração falhar no meio (falta de espaço, por exemplo), as trocas já feitas são desfeitas e você continua com os dados que tinha.
+- Se a restauração falhar no meio (falta de espaço, por exemplo), as trocas já feitas são desfeitas e você continua com os dados que tinha. Ao abrir a tela Cópia de segurança, aparece uma vez o aviso "A restauração não pôde ser concluída… Seus dados continuam como estavam" (ou "Restauração concluída", quando deu certo).
+- Os caminhos dos livros no banco são relativos à pasta `books/`, então a cópia funciona em outro aparelho. Isso foi conferido no código, não num segundo aparelho.
+- Deixei como estavam: os filtros do Vocabulário em 360 dp (já reduzidos na 1.3.0) e o cartão do dicionário, que não foi alterado; por isso não há captura nova dele.
 
 ## APK
-`dist/Virgil-1.4.0.apk` (não versionado), versionCode 22, SHA-256 `4340d964022d9963b2e9df97572aafb3cdf973e67f6cf4854c400ab84336fa08`.
+`dist/Virgil-1.4.0.apk` (não versionado), versionCode 22, SHA-256 `44dc7287393c1b95d25744f7d10b2f99a83f07fd94f2e90b8ec3ba93168cf1bf`.

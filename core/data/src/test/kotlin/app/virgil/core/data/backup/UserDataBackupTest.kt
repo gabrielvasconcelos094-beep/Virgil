@@ -62,11 +62,15 @@ class UserDataBackupTest {
         val staged = b.backup().stage(ByteArrayInputStream(zip))
         assertEquals("1.4.0", staged.manifest!!.appVersion)
         assertTrue(staged.manifest!!.includesDictionaries)
-        // preparar não muda nada
+        // preparar não muda nada, e só a confirmação do leitor arma a restauração
         assertTrue(b.db.readText().contains("porta"))
+        assertFalse(b.backup().hasPending())
+        assertTrue(b.backup().confirmStaged())
         assertTrue(b.backup().hasPending())
 
-        assertTrue(b.backup().applyPending())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, b.backup().applyPending())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, b.backup().takeLastResult())
+        assertEquals(null, b.backup().takeLastResult())
         assertTrue(b.db.readText().contains("casa, livro"))
         assertEquals("wal de a", File(b.db.path + "-wal").readText())
         assertEquals("prefs de a", b.read("datastore/virgil_prefs.preferences_pb"))
@@ -83,7 +87,7 @@ class UserDataBackupTest {
         // e dá para voltar a eles
         assertTrue(b.backup().stageUndo())
         assertTrue(b.backup().pendingIsUndo())
-        assertTrue(b.backup().applyPending())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, b.backup().applyPending())
         assertTrue(b.db.readText().contains("porta"))
         assertEquals("livro de b", b.read("books/1/chapters/0000.json"))
         assertEquals("dicionário de b", b.read("dictionaries/en.db"))
@@ -93,7 +97,8 @@ class UserDataBackupTest {
         val a = device("a", "casa")
         val b = device("b", "porta")
         b.backup().stage(ByteArrayInputStream(exportOf(a, dicts = false)))
-        assertTrue(b.backup().applyPending())
+        assertTrue(b.backup().confirmStaged())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, b.backup().applyPending())
         assertEquals("dicionário de b", b.read("dictionaries/en.db"))
         assertTrue(b.db.readText().contains("casa"))
     }
@@ -102,6 +107,7 @@ class UserDataBackupTest {
         val a = device("a", "casa")
         val b = device("b", "porta")
         b.backup().stage(ByteArrayInputStream(exportOf(a, dicts = false)))
+        b.backup().confirmStaged()
         b.backup().applyPending()
         assertTrue(b.backup().stageUndo())
         b.backup().cancelStaged()
@@ -111,8 +117,36 @@ class UserDataBackupTest {
 
     @Test fun semRestauracaoPendenteNadaMuda() {
         val b = device("b", "porta")
-        assertFalse(b.backup().applyPending())
+        assertEquals(UserDataBackup.ApplyResult.NOTHING, b.backup().applyPending())
         assertTrue(b.db.readText().contains("porta"))
+        assertEquals(null, b.backup().takeLastResult())
+    }
+
+    /** O leitor escolheu o arquivo, viu a confirmação e saiu do app sem confirmar: na abertura nada muda e a cópia é descartada. */
+    @Test fun copiaConferidaSemConfirmacaoNaoEAplicada() {
+        val a = device("a", "casa")
+        val b = device("b", "porta")
+        b.backup().stage(ByteArrayInputStream(exportOf(a, dicts = true)))
+        assertEquals(UserDataBackup.ApplyResult.NOTHING, b.backup().applyPending())
+        assertTrue(b.db.readText().contains("porta"))
+        assertEquals("dicionário de b", b.read("dictionaries/en.db"))
+        assertFalse(File(b.files, "restore/staged").exists())
+        assertFalse("não vira cópia anterior", b.backup().hasPrevious())
+        assertFalse(b.backup().confirmStaged())
+    }
+
+    /** O app morreu entre marcar a volta e mover a pasta, ou a troca falhou: os dados anteriores continuam guardados. */
+    @Test fun voltaInterrompidaNaoPerdeOsDadosAnteriores() {
+        val a = device("a", "casa")
+        val b = device("b", "porta")
+        b.backup().stage(ByteArrayInputStream(exportOf(a, dicts = false)))
+        b.backup().confirmStaged(); b.backup().applyPending()
+        // a pasta preparada sem marca (estado que não deveria existir) é guardada, não apagada
+        assertTrue(b.backup().stageUndo())
+        File(b.files, "restore/staged.pronto").delete()
+        assertEquals(UserDataBackup.ApplyResult.NOTHING, b.backup().applyPending())
+        assertTrue(b.backup().hasPrevious())
+        assertTrue(File(b.files, "restore/anterior/database/virgil.db").readText().contains("porta"))
     }
 
     private fun zipOf(vararg entries: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bos ->

@@ -107,6 +107,13 @@ class BackupController(
 
     fun cancelStaged() { backup.cancelStaged(); _state.value = State.Idle }
 
+    /** O leitor confirmou: a restauração fica marcada para a próxima abertura. */
+    fun confirmStaged(): Boolean {
+        val ok = backup.confirmStaged()
+        _state.value = if (ok) State.Idle else State.Failed("A cópia conferida não está mais disponível. Escolha o arquivo de novo.")
+        return ok
+    }
+
     fun dismiss() { if (!busy) _state.value = State.Idle }
 }
 
@@ -125,6 +132,8 @@ fun BackupRoute(controller: BackupController, onRestart: () -> Unit, onBack: () 
     val pending = remember(revision, state) { backup.hasPending() && state !is BackupController.State.Ready }
     var confirmUndo by remember { mutableStateOf(false) }
     var confirmDeletePrevious by remember { mutableStateOf(false) }
+    // resultado da última restauração aplicada na abertura do app, mostrado uma vez
+    val lastResult = remember { backup.takeLastResult() }
 
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) controller.exportTo({ context.contentResolver.openOutputStream(uri, "wt") }, includeDictionaries)
@@ -147,6 +156,19 @@ fun BackupRoute(controller: BackupController, onRestart: () -> Unit, onBack: () 
             modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
         )
 
+        when (lastResult) {
+            UserDataBackup.ApplyResult.APPLIED -> Text(
+                "Restauração concluída. Os dados de antes continuam guardados mais abaixo.",
+                style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.primary,
+                modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
+            )
+            UserDataBackup.ApplyResult.FAILED -> Text(
+                "A restauração não pôde ser concluída (falta de espaço, por exemplo). Seus dados continuam como estavam.",
+                style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.error,
+                modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm),
+            )
+            else -> Unit
+        }
         if (pending) {
             Column(Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
@@ -250,7 +272,7 @@ fun BackupRoute(controller: BackupController, onRestart: () -> Unit, onBack: () 
                     },
                 )
             },
-            confirmButton = { TextButton(onClick = onRestart) { Text("Restaurar e reiniciar") } },
+            confirmButton = { TextButton(onClick = { if (controller.confirmStaged()) onRestart() }) { Text("Restaurar e reiniciar") } },
             dismissButton = { TextButton(onClick = { controller.cancelStaged() }) { Text("Cancelar") } },
         )
     }

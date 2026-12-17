@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.virgil.core.database.VirgilDatabase
 import app.virgil.core.database.entity.BookEntity
+import app.virgil.core.data.backup.UserDataBackup
 import app.virgil.feature.settings.BackupController
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -73,8 +74,9 @@ class UserDataBackupAppTest {
         // restauração: conferir, fechar o banco (como num reinício) e aplicar
         val staged = backup.stage(ByteArrayInputStream(zip.toByteArray()))
         assertEquals(VirgilDatabase.VERSION, staged.manifest!!.dbVersion)
+        assertTrue(backup.confirmStaged())
         database.close()
-        assertTrue(backup.applyPending())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, backup.applyPending())
 
         assertEquals(listOf("Antes"), titlesOnDisk())
         assertArrayEquals(prefsAtExport, backup.prefsFile.readBytes())
@@ -83,7 +85,7 @@ class UserDataBackupAppTest {
 
         // desfazer devolve os dados de antes da restauração
         assertTrue(backup.stageUndo())
-        assertTrue(backup.applyPending())
+        assertEquals(UserDataBackup.ApplyResult.APPLIED, backup.applyPending())
         assertEquals(listOf("Antes", "Depois"), titlesOnDisk())
         assertTrue(!bookFile.exists())
     }
