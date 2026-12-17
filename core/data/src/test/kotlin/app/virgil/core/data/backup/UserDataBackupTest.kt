@@ -172,6 +172,9 @@ class UserDataBackupTest {
         val ok = tmp.newFile("ok.db").also { fakeDb(it, 7, "x") }.readBytes()
         assertRefused(b, zipOf("manifest.properties" to manifest, "database/virgil.db" to ok, "books/../../fora.txt" to "x".toByteArray()), "caminhos inválidos")
         assertFalse(File(b.root, "fora.txt").exists())
+        // manifesto e banco válidos, mas sem a marca de fim: exportação que falhou no meio
+        assertRefused(b, zipOf("manifest.properties" to manifest, "database/virgil.db" to ok, "books/1/a.json" to "x".toByteArray()), "incompleta")
+        assertFalse(File(b.files, "restore/staged").exists())
     }
 
     @Test fun versaoDoEsquemaLidaDoCabecalho() {

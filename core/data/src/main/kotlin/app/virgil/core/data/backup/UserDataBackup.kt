@@ -89,6 +89,8 @@ class UserDataBackup(
             }
             booksDir.walkTopDown().filter { it.isFile }.forEach { put("books/" + it.relativeTo(booksDir).invariantSeparatorsPath, it) }
             if (includeDictionaries) dictionaryFiles().forEach { put("dictionaries/" + it.name, it) }
+            // só uma exportação que chegou até aqui leva a marca de fim; um .zip fechado no meio de um erro não passa em stage()
+            zip.putNextEntry(ZipEntry(END)); zip.write(clock().toString().toByteArray()); zip.closeEntry()
         }
         return done
     }
@@ -104,12 +106,14 @@ class UserDataBackup(
         val tmp = File(restoreRoot, "staged.tmp").apply { deleteRecursively(); mkdirs() }
         var bytes = 0L
         var manifest: Properties? = null
+        var complete = false
         try {
             ZipInputStream(BufferedInputStream(input, 1 shl 16)).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
                     val name = e.name.replace('\\', '/').trimStart('/')
                     if (e.isDirectory) continue
+                    if (name == END) { complete = true; continue }
                     if (name == MANIFEST) { manifest = Properties().apply { load(zip.reader(Charsets.ISO_8859_1)) }; continue }
                     if (name.split('/').any { it == ".." || it.isEmpty() }) throw BackupFormatException("O arquivo tem caminhos inválidos e não foi aberto.")
                     if (ALLOWED.none { name.startsWith(it) }) continue
@@ -126,6 +130,7 @@ class UserDataBackup(
             if (!db.isFile || !isSqlite(db)) throw BackupFormatException("A cópia está incompleta: falta o banco de dados.")
             val version = sqliteUserVersion(db)
             if (version > currentDbVersion) throw BackupFormatException("Esta cópia foi feita por uma versão mais nova do Virgil. Atualize o app para restaurá-la.")
+            if (!complete) throw BackupFormatException("A cópia está incompleta: a exportação não terminou. Exporte de novo.")
             // a marca vem antes da pasta: nunca existe uma área preparada sem dizer o que ela é
             stagedReady.writeText(CHECKED)
             if (!tmp.renameTo(staged)) { stagedReady.delete(); throw IOException("Não foi possível preparar a restauração.") }
@@ -198,7 +203,10 @@ class UserDataBackup(
     }
 
     private fun swap(): ApplyResult {
-        val prevTmp = File(restoreRoot, "anterior.tmp").apply { deleteRecursively(); mkdirs() }
+        val prevTmp = File(restoreRoot, "anterior.tmp")
+        // sobra de uma troca interrompida (o app morreu no meio): pode ter dados originais, então é guardada, nunca apagada
+        if (prevTmp.listFiles()?.isNotEmpty() == true) prevTmp.renameTo(File(restoreRoot, "interrompida-${clock()}"))
+        prevTmp.apply { deleteRecursively(); mkdirs() }
         val moves = ArrayList<Pair<File, File>>()
         fun move(from: File, to: File) {
             if (!from.exists()) return
@@ -260,6 +268,7 @@ class UserDataBackup(
         const val DB_NAME = "virgil.db"
         const val PREFS_NAME = "virgil_prefs.preferences_pb"
         private const val MANIFEST = "manifest.properties"
+        private const val END = "fim"
         private const val UNDO = "desfazer"
         private const val CHECKED = "conferido"
         private const val CONFIRMED = "confirmado"

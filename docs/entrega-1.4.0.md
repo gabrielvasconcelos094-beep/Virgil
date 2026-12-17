@@ -35,7 +35,7 @@ Fica de fora: modelos, vozes e áudios de capítulo (eles já têm exportação 
 ## Testes
 - `UserDataBackupTest` (8 testes) cobre:
   - a ida e volta, a desistência e o desfazer;
-  - as recusas de arquivos inválidos;
+  - as recusas de arquivos inválidos, inclusive uma exportação que falhou no meio (o .zip sem a marca de fim é recusado);
   - uma cópia conferida mas não confirmada, que não é aplicada;
   - uma volta interrompida no meio, que não perde os dados anteriores.
 - `UserDataBackupAppTest` usa o banco Room real, o arquivo de preferências e os arquivos de livros, pela mesma função de exportação do app. O teste:
@@ -44,14 +44,15 @@ Fica de fora: modelos, vozes e áudios de capítulo (eles já têm exportação 
   3. restaura e confere que voltou exatamente ao que foi exportado;
   4. desfaz e confere que voltou ao estado de antes da restauração.
 - `PtFormatTest` cobre a formatação pt-BR.
-- Suíte completa (22 módulos): **363 testes, 0 falhas** (18 ignorados: dependem dos seus arquivos reais).
+- Suíte completa (22 tarefas de teste, rodada limpa): **359 testes, 0 falhas** (14 ignorados: dependem dos seus arquivos reais ou dos modelos baixados).
 - Novas capturas: `copia-seguranca-claro`, `copia-seguranca-escuro` e `copia-seguranca-360dp-claro`, com dados sintéticos.
 
 ## Limites honestos
 - O reinício depois da restauração, a gravação pelo seletor de arquivos do Android e a restauração num segundo aparelho não foram testados num celular. Os testes rodam no computador (Robolectric).
 - Se a restauração falhar no meio (falta de espaço, por exemplo), as trocas já feitas são desfeitas e você continua com os dados que tinha. Ao abrir a tela Cópia de segurança, aparece uma vez o aviso "A restauração não pôde ser concluída… Seus dados continuam como estavam" (ou "Restauração concluída", quando deu certo).
+- Se o app morrer no meio da troca, a sobra é guardada em `restore/`, nunca apagada.
 - Os caminhos dos livros no banco são relativos à pasta `books/`, então a cópia funciona em outro aparelho. Isso foi conferido no código, não num segundo aparelho.
 - Deixei como estavam: os filtros do Vocabulário em 360 dp (já reduzidos na 1.3.0) e o cartão do dicionário, que não foi alterado; por isso não há captura nova dele.
 
 ## APK
-`dist/Virgil-1.4.0.apk` (não versionado), versionCode 22, SHA-256 `44dc7287393c1b95d25744f7d10b2f99a83f07fd94f2e90b8ec3ba93168cf1bf`.
+`dist/Virgil-1.4.0.apk` (não versionado), versionCode 22, SHA-256 `7e336e2b014dbccfca6dc7b112fe962c547e0f42c5cba40965751f562b6237f1`.

@@ -77,6 +77,9 @@ class BackupController(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
 
+    /** Resultado da última restauração aplicada na abertura do app: lido uma vez por processo (sobrevive a girar a tela). */
+    val lastResult: UserDataBackup.ApplyResult? = backup.takeLastResult()
+
     val busy: Boolean get() = _state.value is State.Exporting || _state.value is State.Checking
 
     fun exportTo(open: () -> OutputStream?, includeDictionaries: Boolean) {
@@ -133,7 +136,7 @@ fun BackupRoute(controller: BackupController, onRestart: () -> Unit, onBack: () 
     var confirmUndo by remember { mutableStateOf(false) }
     var confirmDeletePrevious by remember { mutableStateOf(false) }
     // resultado da última restauração aplicada na abertura do app, mostrado uma vez
-    val lastResult = remember { backup.takeLastResult() }
+    val lastResult = controller.lastResult
 
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) controller.exportTo({ context.contentResolver.openOutputStream(uri, "wt") }, includeDictionaries)
