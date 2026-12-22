@@ -60,7 +60,7 @@ class MmsTokenizer(private val vocab: Map<String, Int>) {
  * interna (duração e ruído do VITS): a mesma frase soa um pouco diferente a cada geração.
  */
 class MmsSynthesizer(private val dir: File, val language: Language, private val threads: Int = 4) : SentenceSynthesizer {
-    private val env = OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment().also { runCatching { it.setTelemetry(false) } }   // o app não envia dados de uso
     private val tokenizer = MmsTokenizer.load(File(dir, "vocab.json"))
     private val sampleRate: Int = runCatching {
         Json.parseToJsonElement(File(dir, "config.json").readText()).jsonObject["sampling_rate"]?.jsonPrimitive?.intOrNull

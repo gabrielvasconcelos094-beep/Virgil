@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("virgil.android.application")
     id("virgil.android.compose")
     alias(libs.plugins.kotlin.serialization)
+}
+
+val releaseKey: Pair<File, String>? = run {
+    val local = Properties().apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+    fun value(key: String, env: String) = local.getProperty(key) ?: System.getenv(env)
+    val store = value("virgil.keystore", "VIRGIL_KEYSTORE")?.let(::File)?.takeIf { it.isFile }
+    val password = value("virgil.keystore.password", "VIRGIL_KEYSTORE_PASSWORD")
+    if (store != null && password != null) store to password else null
 }
 
 android {
@@ -9,11 +19,23 @@ android {
 
     defaultConfig {
         applicationId = "app.virgil"
-        versionCode = 22
-        versionName = "1.4.0"
+        versionCode = 23
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // O ONNX Runtime e o llama.cpp só são compilados/empacotados para arm64-v8a.
-        ndk { abiFilters += "arm64-v8a" }
+        // -Pvirgil.abi=x86_64 gera uma versão só para testar em emulador.
+        ndk { abiFilters += (findProperty("virgil.abi") as String? ?: "arm64-v8a") }
+    }
+
+    // Chave própria, fora do repositório (que é público): caminho e senha em local.properties ou em variáveis de ambiente.
+    // Sem ela o APK sai com a chave de depuração da máquina e não instala por cima de uma versão assinada com a chave própria.
+    releaseKey?.let { (store, password) ->
+        signingConfigs.create("release") {
+            storeFile = store
+            storePassword = password
+            keyAlias = "virgil"
+            keyPassword = password
+        }
     }
 
     buildTypes {
@@ -21,8 +43,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Assinatura de release: configurar keystore própria antes de distribuir (ver README).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
 

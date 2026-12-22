@@ -112,7 +112,7 @@ object EpubDictionaryReader {
 
     internal fun convertedStyles(zip: ZipFile): Styles {
         val bold = HashSet<String>(); val italic = HashSet<String>(); val small = HashSet<String>()
-        val rule = Regex("""\.([A-Za-z0-9_-]+)\s*\{([^}]*)}""")
+        val rule = Regex("""\.([A-Za-z0-9_-]+)\s*\{([^}]*)\}""")
         for (e in zip.entries()) {
             if (!e.name.endsWith(".css", ignoreCase = true) || e.size > 2_000_000) continue
             val css = zip.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) }

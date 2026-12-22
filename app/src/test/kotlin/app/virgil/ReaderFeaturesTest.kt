@@ -276,9 +276,32 @@ class ReaderFeaturesTest {
         compose.runOnUiThread { vm.onStartReading(); vm.onVisibleAt(900); now += 20_000; vm.onVisibleAt(1_300); now += 20_000; vm.onStopReading() }
         awaitMain { runBlocking { db.query("SELECT COUNT(*) FROM reading_sessions", null).use { it.moveToFirst(); it.getInt(0) } == 1 } }
         db.query("SELECT chars_advanced, pace_measured FROM reading_sessions", null).use { it.moveToFirst(); assertThat(it.getInt(0)).isEqualTo(400); assertThat(it.getInt(1)).isEqualTo(1) }
+        androidx.lifecycle.ViewModelStore().apply { put("vm", vm) }.clear()   // vivo, continuaria ouvindo o StudyHandoff (objeto global)
     }
 
     // ------------------------------------------------------------------ EPUB sintético
+
+    @Test fun abrirUmaPassagemDoCadernoGuardaOPontoDeLeitura() = runBlocking {
+        val saved = noted.length + 10   // dentro do segundo parágrafo
+        db.books().savePosition(app.virgil.core.database.entity.ReadingPositionEntity(bookId, 0, saved, 1))
+        app.virgil.feature.reader.StudyHandoff.position.value = app.virgil.feature.reader.StudyHandoff.Position(bookId, 1, 0, visit = true)
+        compose.setContent {
+            VirgilTheme(ThemeMode.Light) {
+                ReaderRoute(
+                    bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
+                    preferences = PreferencesRepository(PreferencesStore(ctx)), translator = null, dictionary = null,
+                    onBack = {}, onOpenTranslationSettings = {},
+                )
+            }
+        }
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("Voltar", substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure { shot("falha-visita"); throw it }
+        shot("leitor-visita")
+        // sair durante a visita não troca o ponto de leitura pelo da passagem (a gravação espera 1,2 s de tela parada)
+        compose.mainClock.advanceTimeBy(3_000); Thread.sleep(1_500); compose.waitForIdle()
+        assertThat(db.books().position(bookId)!!.let { it.chapterIndex to it.charOffset }).isEqualTo(0 to saved)
+        compose.onNodeWithText("Voltar", substring = true).performClick()
+        waitText(second)
+    }
 
     private fun png(): ByteArray {
         val b = Bitmap.createBitmap(600, 360, Bitmap.Config.ARGB_8888)

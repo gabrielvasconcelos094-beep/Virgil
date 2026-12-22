@@ -14,6 +14,8 @@ class VirgilApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Antes de qualquer uso do ONNX Runtime: desliga a telemetria embutida na biblioteca nativa.
+        runCatching { android.system.Os.setenv("ORT_DISABLE_TELEMETRY", "1", true) }
         // o processo de reinício só fecha e reabre o app: não abre banco nem agenda nada
         if (getProcessName().endsWith(RestartActivity.PROCESS_SUFFIX)) return
         // Restauração da cópia de segurança preparada pelo leitor: aplicada antes de qualquer coisa abrir o banco ou as preferências.
@@ -22,6 +24,7 @@ class VirgilApplication : Application(), Configuration.Provider {
         container = AppContainer(this)
         // Livros importados (ou analisados por versão antiga) recebem a estimativa de dificuldade em segundo plano.
         container.analysisScheduler.start()
+        container.reconcileModels()
     }
 
     /** Sob pressão de memória, o modelo de tradução ocioso é liberado antes que o sistema mate o app. */

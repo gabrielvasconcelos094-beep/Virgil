@@ -115,6 +115,20 @@ class ModelStore(
         setActive(spec)
     }
 
+    /**
+     * Recupera modelos que estão no aparelho mas não no banco (o banco foi trocado por uma cópia de segurança feita sem eles).
+     * O arquivo só volta a valer depois de conferido por inteiro; sem isso o leitor teria de baixar de novo gigabytes que já tem.
+     */
+    suspend fun reconcile(): List<ModelSpec> = withContext(Dispatchers.IO) {
+        catalog.filter { spec ->
+            val status = db.models().get(spec.id)?.status
+            if (status == STATUS_READY || status == STATUS_FAILED || !isFileValid(spec)) return@filter false
+            val ok = sha256(fileFor(spec)).equals(spec.sha256, ignoreCase = true)
+            setState(spec, if (ok) STATUS_READY else STATUS_FAILED, if (ok) spec.sizeBytes else 0)
+            ok
+        }
+    }
+
     suspend fun remove(spec: ModelSpec) = withContext(Dispatchers.IO) {
         fileFor(spec).delete()
         partFileFor(spec).delete()

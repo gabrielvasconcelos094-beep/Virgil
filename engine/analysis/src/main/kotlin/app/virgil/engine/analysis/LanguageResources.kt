@@ -3,6 +3,14 @@ package app.virgil.engine.analysis
 import app.virgil.core.model.Language
 
 /**
+ * Expressão em que \w e \b reconhecem letras acentuadas. O Java do computador só faz isso com a opção (?U); o Android já faz
+ * sempre e recusa a opção com erro de sintaxe. Até a 1.4 a opção ia fixa: nos testes tudo passava, e no aparelho a análise de
+ * dificuldade falhava em todos os livros.
+ */
+internal fun unicodeWords(pattern: String, vararg options: RegexOption) = Regex(UNICODE_FLAG + pattern, options.toSet())
+private val UNICODE_FLAG: String = if (runCatching { java.util.regex.Pattern.compile("(?U)a") }.isSuccess) "(?U)" else ""
+
+/**
  * Recursos linguísticos por idioma usados pela análise. Listas fechadas e curtas, de alta precisão:
  * preferimos deixar de contar uma ocorrência a contar uma falsa.
  */
@@ -37,8 +45,7 @@ internal class LanguageResources(
             Language.PT_BR -> PT
         }
 
-        // (?U): \w e \b reconhecem letras acentuadas (o padrão do Java é só ASCII).
-        private fun rx(vararg p: String) = p.map { Regex("(?U)" + it, RegexOption.IGNORE_CASE) }
+        private fun rx(vararg p: String) = p.map { unicodeWords(it, RegexOption.IGNORE_CASE) }
 
         private val EN = LanguageResources(
             Language.EN_GB,

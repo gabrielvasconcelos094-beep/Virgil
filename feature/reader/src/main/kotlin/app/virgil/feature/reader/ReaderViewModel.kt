@@ -214,7 +214,7 @@ class ReaderViewModel(
         }
         // Salva a posição pouco depois de a rolagem parar (e não a cada quadro).
         viewModelScope.launch {
-            visible.filterNotNull().debounce(1_200).collect { (c, o) -> opened?.let { store.savePosition(it, c, o) } }
+            visible.filterNotNull().debounce(1_200).collect { opened?.let { b -> readingPosition()?.let { (c, o) -> store.savePosition(b, c, o) } } }
         }
     }
 
@@ -250,6 +250,10 @@ class ReaderViewModel(
 
     /** Onde o último salto pousou (enquanto o "voltar" está oferecido). */
     private var landing: BookPlace? = null
+    /** O destino do salto já está na tela? Até lá, a posição informada ainda é a de antes e não diz se o leitor se afastou. */
+    private var landed = false
+    /** O leitor só veio ver uma passagem: enquanto a volta estiver oferecida, a posição de leitura salva não muda. */
+    private var visiting = false
 
     /**
      * Vai para outro ponto do livro por escolha do leitor (sumário, marcador, busca, destaque, link). Se for longe do ponto atual,
@@ -263,7 +267,7 @@ class ReaderViewModel(
             val (c, o) = from
             _state.update { it.copy(returnTo = ReturnPoint(BookPlace(c, o), book.globalProgress(c, o))) }
         }
-        if (_state.value.returnTo != null) landing = BookPlace(chapterIndex, offset)
+        if (_state.value.returnTo != null) { landing = BookPlace(chapterIndex, offset); landed = false }
         pace.jump()
         goToChapter(chapterIndex, offset)
     }
@@ -273,7 +277,12 @@ class ReaderViewModel(
         val saved = opened?.position
         if (visible.value == null && saved != null) visible.value = saved.chapterIndex to saved.charOffset
         jumpTo(chapterIndex, offset, alwaysReturn = saved != null)
+        visiting = _state.value.returnTo != null
     }
+
+    /** Posição a salvar: a que está na tela ou, durante uma visita a uma passagem, o ponto em que o leitor estava lendo. */
+    private fun readingPosition(): Pair<Int, Int>? =
+        if (visiting) _state.value.returnTo?.place?.let { it.chapterIndex to it.offset } else visible.value
 
     fun returnFromJump() {
         val r = _state.value.returnTo ?: return
@@ -283,7 +292,7 @@ class ReaderViewModel(
         goToChapter(r.place.chapterIndex, r.place.offset)
     }
 
-    fun dismissReturn() { landing = null; _state.update { it.copy(returnTo = null) } }
+    fun dismissReturn() { landing = null; visiting = false; _state.update { it.copy(returnTo = null) } }
 
     /** Toque num link: a chamada de uma nota abre a nota sem sair da página; os outros links levam ao destino. Devolve false se não há link. */
     private fun followLink(blockIndex: Int, offset: Int): Boolean {
@@ -487,6 +496,7 @@ class ReaderViewModel(
             }
             reading.reset()
             visible.value = index to offset
+            landed = true
             if (sessionStart > 0) pace.at(currentGlobalChars())
             // Pré-carrega o próximo capítulo no cache, para virar o capítulo sem espera.
             book.chapters.getOrNull(index + 1)?.let { runCatching { store.chapter(book.book, it) } }
@@ -524,7 +534,7 @@ class ReaderViewModel(
         opened?.let { b -> _state.update { it.copy(progress = b.globalProgress(s.chapterIndex, offset)) } }
         ping()
         pace.at(currentGlobalChars())
-        landing?.let { l -> if (s.chapterIndex != l.chapterIndex || offset - l.offset > RETURN_EXPIRES_CHARS) dismissReturn() }
+        if (landed && s.scrollTarget == null) landing?.let { l -> if (s.chapterIndex != l.chapterIndex || offset - l.offset > RETURN_EXPIRES_CHARS) dismissReturn() }
     }
 
     fun reachedEnd() {
@@ -916,7 +926,7 @@ class ReaderViewModel(
         val active = activeMs
         val chars = pace.total
         val lookups = sessionLookups
-        val pos = visible.value
+        val pos = readingPosition()
         viewModelScope.launch {
             withContext(NonCancellable) {
                 opened?.let { b -> pos?.let { (c, o) -> store.savePosition(b, c, o) } }

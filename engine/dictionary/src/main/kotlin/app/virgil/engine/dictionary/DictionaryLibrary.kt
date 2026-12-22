@@ -29,7 +29,10 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
     init {
         root.mkdirs()
         // Restos de uma importação interrompida (processo encerrado): só no início, nunca durante uma importação.
-        root.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        // Vão junto os diários do SQLite que ficaram sem o seu dicionário (até a 1.4, remover um dicionário os deixava para trás).
+        root.listFiles { f ->
+            f.name.endsWith(".part") || f.name.endsWith(".part-journal") || (f.name.endsWith(".db-journal") && !File(root, f.name.removeSuffix("-journal")).exists())
+        }?.forEach { it.delete() }
         File(cacheDir, "dictionary-import").listFiles()?.forEach { it.delete() }
         refresh()
     }
@@ -96,7 +99,7 @@ class DictionaryLibrary(private val root: File, private val cacheDir: File) : Di
 
     fun remove(id: String) {
         synchronized(lock) { open.remove(id)?.close() }
-        File(root, "$id.db").delete()
+        android.database.sqlite.SQLiteDatabase.deleteDatabase(File(root, "$id.db"))   // leva junto o diário (.db-journal) que o SQLite deixa ao lado
         refresh()
     }
 

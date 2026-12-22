@@ -332,7 +332,7 @@ class DifficultyAnalyzer(
 
     companion object {
         /** Versão do analisador: mudar força nova análise dos livros já analisados. */
-        const val VERSION = 2
+        const val VERSION = 3
         /** Abaixo disso o texto não recebe nível (a amostra não é informativa). */
         const val MIN_WORDS = 40
         private val DIALOGUE = Regex("[“\"«„»‹][^”\"»“«›]{2,}[”\"»“«›]")
@@ -442,7 +442,7 @@ object VariantDetector {
                 }
             }
             Language.ES -> {
-                val vosotros = Regex("(?U)\\b(vosotros|vosotras|vuestro|vuestra|vuestros|vuestras|habéis|tenéis|sois|estáis|queréis|podéis|decís|\\w+áis|\\w+éis)\\b").findAll(lower).count()
+                val vosotros = unicodeWords("\\b(vosotros|vosotras|vuestro|vuestra|vuestros|vuestras|habéis|tenéis|sois|estáis|queréis|podéis|decís|\\w+áis|\\w+éis)\\b").findAll(lower).count()
                 if (vosotros >= 3) "Espanhol europeu (formas de \"vosotros\")" else null
             }
             Language.PT_BR -> {

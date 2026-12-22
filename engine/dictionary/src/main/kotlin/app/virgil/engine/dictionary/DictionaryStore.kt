@@ -149,7 +149,7 @@ internal class DictionaryStore private constructor(val file: File, private val d
             runCatching { insertEntry.close(); insertForm.close(); insertImage.close() }
             runCatching { if (db.inTransaction()) db.endTransaction() }
             runCatching { db.close() }
-            file.delete()
+            SQLiteDatabase.deleteDatabase(file)
         }
     }
 }

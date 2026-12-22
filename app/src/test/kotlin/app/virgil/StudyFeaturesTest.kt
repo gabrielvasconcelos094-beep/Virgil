@@ -150,4 +150,12 @@ class StudyFeaturesTest {
         assertThat(offered(Intent(Intent.ACTION_SEND).setType("application/epub+zip"))).isTrue()
         assertThat(offered(Intent(Intent.ACTION_SEND).setType("text/plain"))).isFalse()
     }
+
+    @Test fun nenhumClienteDeTelemetriaLigaComOApp() {
+        // ONNX Runtime 1.29 registra um provedor que lê o identificador do aparelho e liga o envio de dados a cada abertura do app
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_PROVIDERS)
+        val names = info.providers.orEmpty().map { it.name }
+        assertThat(names).isNotEmpty()
+        assertThat(names.filter { it.contains("telemetry", ignoreCase = true) || it.startsWith("ai.onnxruntime") }).isEmpty()
+    }
 }

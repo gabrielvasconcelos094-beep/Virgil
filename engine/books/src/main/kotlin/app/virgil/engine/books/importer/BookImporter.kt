@@ -11,6 +11,7 @@ import app.virgil.core.model.BookFormat
 import app.virgil.core.model.Language
 import app.virgil.core.text.LanguageDetector
 import app.virgil.engine.books.BookFiles
+import app.virgil.engine.books.parse.readUpTo
 import app.virgil.engine.books.parse.ChapterSink
 import app.virgil.engine.books.parse.EpubParser
 import app.virgil.engine.books.parse.ParseException
@@ -138,7 +139,7 @@ class BookImporter(
         if (isZip) return BookFormat.EPUB
         if (name.endsWith(".epub", ignoreCase = true)) throw ParseException("O arquivo tem extensão .epub, mas não é um EPUB válido.")
         // Texto: sem bytes nulos no início (exceto UTF-16 com BOM).
-        val probe = file.inputStream().use { it.readNBytes(8192) }
+        val probe = file.inputStream().use { it.readUpTo(8192) }
         val utf16 = probe.size >= 2 && ((probe[0] == 0xFF.toByte() && probe[1] == 0xFE.toByte()) || (probe[0] == 0xFE.toByte() && probe[1] == 0xFF.toByte()))
         if (!utf16 && probe.any { it == 0.toByte() }) throw ParseException("Formato não suportado. O Virgil importa arquivos EPUB e TXT.")
         return BookFormat.TXT

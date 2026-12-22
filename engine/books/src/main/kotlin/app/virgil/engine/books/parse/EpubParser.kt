@@ -247,7 +247,7 @@ class EpubParser(
         if (entry.size > maxEntryBytes) throw ParseException("Um capítulo excede o tamanho máximo suportado.")
         // Lê com limite real, mesmo que o cabeçalho do ZIP minta o tamanho (proteção contra zip bomb).
         getInputStream(entry).use { input ->
-            val bytes = input.readNBytes((maxEntryBytes + 1).toInt())
+            val bytes = input.readUpTo((maxEntryBytes + 1).toInt())
             if (bytes.size > maxEntryBytes) throw ParseException("Um capítulo excede o tamanho máximo suportado.")
             return decodeXmlBytes(bytes)
         }

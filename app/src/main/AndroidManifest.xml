@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Rede: usada exclusivamente para baixar o modelo de tradução (uma vez). Livros, palavras e
+    <!-- Rede: usada exclusivamente para baixar o modelo de tradução e as vozes que o leitor pedir. Livros, palavras e
          traduções nunca saem do aparelho. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -23,6 +23,13 @@
         android:enableOnBackInvokedCallback="true"
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.Virgil">
+
+        <!-- O ONNX Runtime (vozes neurais) traz um cliente de telemetria que liga sozinho a cada abertura do app e lê o identificador
+             do aparelho. O Virgil não envia dados de uso: o componente sai do pacote. Ver também VirgilApplication e MmsSynthesizer. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
 
         <activity
             android:name=".MainActivity"

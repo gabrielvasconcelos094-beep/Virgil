@@ -73,7 +73,7 @@ class ModelStoreTest {
         store.fileFor(a).writeBytes(bytesA.copyOf(1000))
         db.models().upsert(db.models().get(a.id)!!.copy(downloadedBytes = 1))     // força nova emissão do Room
         assertThat(withTimeout(5_000) { store.readyModels.first { it.isEmpty() } }).isEmpty()
-        assertThat(store.installed.value).isNull()
+        assertThat(withTimeout(5_000) { store.installed.first { it == null } }).isNull()
     }
 
     @Test fun `exportar, apagar tudo e importar recupera o modelo pronto e ativo`() = runBlocking {
@@ -144,5 +144,13 @@ class ModelStoreTest {
             assertThat(m.languages).containsAtLeast("fr", "pt-BR")
         }
         assertThat(ModelCatalog.packs.find("translategemma-4b-q4km")).isNotNull()
+    }
+
+    @Test fun `modelo no aparelho sem registro no banco volta a valer so depois de conferido`() = runBlocking {
+        store.fileFor(b).writeBytes(bytesB.copyOf().also { it[1000] = (it[1000] + 1).toByte() })    // mesmo tamanho, conteúdo diferente
+        assertThat(store.reconcile().map { it.id }).containsExactly("modelo-a")
+        assertThat(ready(1).single().id).isEqualTo("modelo-a")
+        assertThat(db.models().get("modelo-b")!!.status).isEqualTo(ModelStore.STATUS_FAILED)
+        assertThat(store.reconcile()).isEmpty()                             // nada a refazer na próxima abertura
     }
 }

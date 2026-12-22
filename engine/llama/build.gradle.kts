@@ -8,7 +8,8 @@ android {
 
     defaultConfig {
         // Inferência local só faz sentido em ARM64 (praticamente todos os celulares desde 2017).
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // -Pvirgil.abi=x86_64 gera uma versão só para testar em emulador.
+        ndk { abiFilters += (findProperty("virgil.abi") as String? ?: "arm64-v8a") }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared")

@@ -47,6 +47,8 @@ class AppContainer(context: Context) {
     val bookStore by lazy { BookStore(database, bookFiles) }
     val imports by lazy { ImportController(appContext) }
     val models by lazy { ModelStore(appContext, database) }
+    /** Depois de restaurar uma cópia, o modelo pode estar no aparelho sem constar no banco restaurado. */
+    fun reconcileModels() { appScope.launch { runCatching { models.reconcile() }.onFailure { android.util.Log.w("Virgil", "modelos não conferidos", it) } } }
     /** Áudios de capítulo gerados (arquivos em files/audio + tabela chapter_audio). */
     val audioStore by lazy {
         app.virgil.engine.audio.ChapterAudioStore(database, java.io.File(appContext.filesDir, "audio")).also { store ->
