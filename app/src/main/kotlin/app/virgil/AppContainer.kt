@@ -17,6 +17,9 @@ import app.virgil.engine.analysis.BookInsights
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.virgil.engine.translation.LocalTranslationEngine
 import app.virgil.engine.translation.ModelStore
@@ -37,7 +40,8 @@ class AppContainer(context: Context) {
     val vocabulary by lazy { VocabularyRepository(database) }
     val profiles by lazy { ProfileRepository(database) }
     val progress by lazy { ProgressRepository(database) }
-    val reviews by lazy { ReviewRepository(database) }
+    val reviews by lazy { ReviewRepository(database, newPerDay = preferences.preferences.map { it.newWordsPerDay }.distinctUntilChanged()) }
+    val notebook by lazy { app.virgil.core.data.NotebookRepository(database) }
     val savedData by lazy { app.virgil.core.data.SavedDataRepository(database) }
     val bookFiles by lazy { BookFiles(booksRoot) }
     val bookStore by lazy { BookStore(database, bookFiles) }
@@ -101,9 +105,22 @@ class AppContainer(context: Context) {
     val translatorIfCreated: LocalTranslationEngine? get() = if (translatorLazy.isInitialized()) translator else null
     /** Voz do sistema (TextToSpeech); criada na primeira tela que precisa dela. */
     val speech by lazy { app.virgil.engine.speech.AndroidSpeechEngine(appContext) }
-    /** Léxicos IPA offline (assets), carregados por idioma sob demanda. */
+    /** Ouvir uma palavra fora do leitor (revisão e vocabulário), com a voz e a velocidade escolhidas em Pronúncia. */
+    val pronouncer: app.virgil.core.model.Pronouncer by lazy {
+        object : app.virgil.core.model.Pronouncer {
+            override fun available(language: app.virgil.core.model.Language) = speech.availability(language) == app.virgil.engine.speech.VoiceAvailability.Ready
+            override fun speak(text: String, language: app.virgil.core.model.Language) {
+                appScope.launch(Dispatchers.Main) {
+                    val s = preferences.preferences.first().speech
+                    speech.speak(text, language, rate = s.rate, voiceId = s.voices[language.iso639], id = "word:$text")
+                }
+            }
+            override fun stop() = speech.stop()
+        }
+    }
     /** Dicionários Kindle importados pelo usuário (um arquivo SQLite por dicionário). */
     val dictionaries by lazy { app.virgil.engine.dictionary.DictionaryLibrary(java.io.File(appContext.filesDir, "dictionaries"), appContext.cacheDir) }
+    /** Léxicos IPA offline (assets), carregados por idioma sob demanda. */
     val ipa by lazy { app.virgil.engine.speech.AssetIpaSource(appContext) }
 
     /** Cópia de segurança dos dados do leitor (Ajustes › Cópia de segurança). */

@@ -523,6 +523,7 @@ class StudyViewModel(
 
 /** Repasse da posição do modo de estudo para o leitor tradicional (mesmo processo, mesma tela de origem). */
 object StudyHandoff {
-    data class Position(val bookId: Long, val chapterIndex: Int, val offset: Int)
+    /** [visit] = o leitor foi ver uma passagem (caderno, vocabulário): o ponto em que ele estava lendo fica guardado para voltar. */
+    data class Position(val bookId: Long, val chapterIndex: Int, val offset: Int, val visit: Boolean = false)
     val position = MutableStateFlow<Position?>(null)
 }

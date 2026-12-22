@@ -62,6 +62,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.virgil.core.data.LibraryRepository
+import app.virgil.core.data.NotebookRepository
+import app.virgil.core.data.PreferencesRepository
+import app.virgil.core.model.ShelfSort
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.BorderColor
 import app.virgil.core.designsystem.component.ChipRow
 import app.virgil.core.designsystem.component.EmptyState
 import app.virgil.core.designsystem.component.FileImage
@@ -87,8 +94,6 @@ import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.UUID
 
-enum class ShelfSort(val labelPt: String) { Recent("Recentes"), Title("Título"), Author("Autor"), Progress("Progresso") }
-
 data class LibraryUiState(
     val loading: Boolean = true,
     val books: List<Book> = emptyList(),
@@ -101,20 +106,23 @@ data class LibraryUiState(
     val message: String? = null,
     /** Último livro aberto e ainda não terminado; aparece em destaque no alto da estante. */
     val current: Book? = null,
+    /** Destaques em todos os livros (a entrada do caderno só aparece quando há algum). */
+    val highlights: Int = 0,
 )
 
-class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, private val imports: ImportController?) : ViewModel() {
+class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, private val imports: ImportController?, private val preferences: PreferencesRepository, notebook: NotebookRepository) : ViewModel() {
     private val query = MutableStateFlow("")
-    private val sort = MutableStateFlow(ShelfSort.Recent)
     private val language = MutableStateFlow<Language?>(null)
-    private val message = MutableStateFlow<String?>(null)
+    private val sort = preferences.preferences.map { it.shelfSort }.distinctUntilChanged()
+    private val message = imports?.message ?: MutableStateFlow<String?>(null)
 
     val state: StateFlow<LibraryUiState> = combine(
         repo.shelf(),
         combine(query, sort, language) { q, s, l -> Triple(q, s, l) },
+        notebook.entries().map { it.size }.distinctUntilChanged(),
         imports?.jobs ?: MutableStateFlow(emptyList()),
         message,
-    ) { books, (q, s, l), jobs, msg ->
+    ) { books, (q, s, l), highlights, jobs, msg ->
         val needle = q.fold()
         val filtered = books
             .filter { l == null || it.language == l }
@@ -128,16 +136,17 @@ class LibraryViewModel(repo: LibraryRepository, private val store: BookStore?, p
         LibraryUiState(
             loading = false, books = sorted, query = q, totalBooks = books.size, sort = s, language = l,
             languages = books.mapNotNull { it.language }.distinct(), imports = jobs, message = msg,
-            current = continueReading(books),
+            current = continueReading(books), highlights = highlights,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init { imports?.pruneFinished() }
 
     fun search(q: String) { query.value = q }
-    fun sortBy(s: ShelfSort) { sort.value = s }
+    fun sortBy(s: ShelfSort) = viewModelScope.launch { preferences.update { setShelfSort(s) } }
     fun filter(l: Language?) { language.value = l }
-    fun import(uri: Uri) = viewModelScope.launch { imports?.start(uri)?.let { message.value = it } }
+    /** Um arquivo depois do outro: cada cópia lê o arquivo inteiro. */
+    fun import(uris: List<Uri>) = viewModelScope.launch { uris.forEach { imports?.start(it) } }
     fun dismiss(id: UUID) { imports?.dismiss(id) }
     fun dismissMessage() { message.value = null }
     fun delete(id: Long) = viewModelScope.launch { store?.delete(id) }
@@ -160,15 +169,19 @@ fun LibraryRoute(
     onOpenBook: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onBookDetails: (Long) -> Unit = {},
+    preferences: PreferencesRepository,
+    notebook: NotebookRepository,
+    onOpenNotebook: () -> Unit,
 ) {
-    val vm: LibraryViewModel = viewModel(factory = viewModelFactory { initializer { LibraryViewModel(repo, store, imports) } })
+    val vm: LibraryViewModel = viewModel(factory = viewModelFactory { initializer { LibraryViewModel(repo, store, imports, preferences, notebook) } })
     val state by vm.state.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::import) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) vm.import(uris) }
     var confirmDelete by remember { mutableStateOf<Book?>(null) }
     LibraryScreen(
         state = state,
         onSearch = vm::search,
-        onSort = vm::sortBy,
+        onSort = { vm.sortBy(it) },
+        onOpenNotebook = onOpenNotebook,
         onFilter = vm::filter,
         onOpenBook = onOpenBook,
         onOpenSettings = onOpenSettings,
@@ -182,7 +195,7 @@ fun LibraryRoute(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Excluir “${b.title}”?") },
-            text = { Text("O livro, sua posição de leitura e os marcadores serão removidos deste aparelho. As palavras salvas no vocabulário são mantidas.") },
+            text = { Text("O livro, sua posição de leitura, os marcadores e os destaques com suas notas serão removidos deste aparelho. As palavras salvas no vocabulário são mantidas.") },
             confirmButton = { TextButton(onClick = { vm.delete(b.id); confirmDelete = null }) { Text("Excluir", color = Virgil.colors.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancelar") } },
         )
@@ -202,6 +215,7 @@ fun LibraryScreen(
     onDetails: (Book) -> Unit = {},
     onDismissImport: (UUID) -> Unit = {},
     onDismissMessage: () -> Unit = {},
+    onOpenNotebook: () -> Unit = {},
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     LazyVerticalGrid(
@@ -248,6 +262,17 @@ fun LibraryScreen(
                 val current = state.current
                 if (current != null && state.query.isBlank() && state.language == null && !searching) {
                     ContinueReading(current, onOpen = { onOpenBook(current.id) })
+                }
+                if (state.highlights > 0 && state.query.isBlank() && state.language == null && !searching) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = Spacing.md).clip(VirgilShapes.medium).clickable(onClick = onOpenNotebook).heightIn(min = 48.dp).padding(horizontal = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.BorderColor, null, tint = Virgil.colors.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(Spacing.md))
+                        Text("Caderno", style = MaterialTheme.typography.titleSmall, color = Virgil.colors.textPrimary, modifier = Modifier.weight(1f))
+                        Text(if (state.highlights == 1) "1 destaque" else "${state.highlights} destaques", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                    }
                 }
                 state.message?.let { Notice(it, isError = true, onDismiss = onDismissMessage) }
                 state.imports.forEach { job -> ImportRow(job, onDismissImport) }

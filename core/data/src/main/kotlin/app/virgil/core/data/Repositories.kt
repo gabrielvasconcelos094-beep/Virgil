@@ -254,6 +254,9 @@ data class ReviewItem(
     val card: CardState,
 )
 
+/** Palavra e cartão antes de uma resposta. [card] nulo = ainda não tinha sido revisada. */
+class ReviewSnapshot internal constructor(val id: Long, internal val state: String, internal val card: ReviewCardEntity?)
+
 /**
  * Revisão espaçada (FSRS, ADR-0005). A sessão reúne os cartões vencidos e até [newPerDay] palavras
  * novas por dia. Só entram palavras com tradução. Palavras marcadas como conhecidas saem da fila.
@@ -262,19 +265,21 @@ class ReviewRepository(
     private val db: VirgilDatabase,
     private val fsrs: Fsrs = Fsrs(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val newPerDay: Int = 15,
+    /** Limite de palavras novas por dia (escolha do leitor). */
+    private val newPerDay: Flow<Int> = kotlinx.coroutines.flow.flowOf(15),
 ) {
     fun dueCount(now: Long): Flow<Int> = combine(
         db.reviews().observeDueCount(now),
         db.reviews().observeNewAvailable(),
         db.reviews().observeNewStudiedSince(startOfDay(now)),
-    ) { due, available, today -> due + minOf(available, (newPerDay - today).coerceAtLeast(0)) }
+        newPerDay,
+    ) { due, available, today, limit -> due + minOf(available, (limit - today).coerceAtLeast(0)) }
 
     suspend fun sessionQueue(limit: Int = 100): List<ReviewItem> {
         val now = clock()
         val today = db.reviews().observeNewStudiedSince(startOfDay(now)).first()
         val due = db.reviews().dueItems(now, limit)
-        val fresh = db.reviews().newItems((newPerDay - today).coerceIn(0, (limit - due.size).coerceAtLeast(0)))
+        val fresh = db.reviews().newItems((newPerDay.first() - today).coerceIn(0, (limit - due.size).coerceAtLeast(0)))
         // Intercala novidades entre as revisões, para a sessão não terminar só com palavras novas.
         val out = ArrayList<ReviewItem>()
         val d = due.map { it.toItem() }.iterator()
@@ -308,6 +313,16 @@ class ReviewRepository(
 
     suspend fun markKnown(id: Long) = db.vocabulary().setState(id, LearningState.Known.name, clock())
 
+    /** Como a palavra está agora, para poder desfazer a próxima resposta. */
+    suspend fun snapshot(id: Long): ReviewSnapshot? =
+        db.vocabulary().get(id)?.let { ReviewSnapshot(id, it.state, db.reviews().card(id)) }
+
+    /** Desfaz a última resposta dada a [s]. [rated] = foi uma avaliação (tem registro a apagar), e não "Já conheço". */
+    suspend fun undo(s: ReviewSnapshot, rated: Boolean) {
+        if (rated) db.reviews().undoLast(s.id, s.card)
+        db.vocabulary().setState(s.id, s.state, clock())
+    }
+
     fun reviewsSince(since: Long): Flow<Int> = db.reviews().observeReviewsSince(since)
 
     private fun ReviewItemRow.toItem() = ReviewItem(
@@ -326,6 +341,32 @@ class ReviewRepository(
             return (now + offset) / Fsrs.DAY_MS * Fsrs.DAY_MS - offset
         }
     }
+}
+
+/** Destaque no caderno. */
+data class NotebookEntry(
+    val id: Long,
+    val bookId: Long,
+    val bookTitle: String,
+    val bookAuthor: String?,
+    val chapterIndex: Int,
+    val chapterTitle: String?,
+    val offset: Int,
+    val text: String,
+    val note: String?,
+    val color: app.virgil.core.model.HighlightColor,
+    val createdAt: Long,
+)
+
+/** Caderno: destaques e notas de todos os livros. */
+class NotebookRepository(private val db: VirgilDatabase) {
+    fun entries(bookId: Long? = null): Flow<List<NotebookEntry>> = db.highlights().observeRows(bookId).map { rows ->
+        rows.map {
+            NotebookEntry(it.id, it.book_id, it.book_title, it.book_author, it.chapter_index, it.chapter_title, it.start_offset, it.text, it.note, app.virgil.core.model.HighlightColor.of(it.color), it.created_at)
+        }
+    }
+
+    suspend fun delete(id: Long) = db.highlights().delete(id)
 }
 
 class PreferencesRepository(private val store: PreferencesStore) {

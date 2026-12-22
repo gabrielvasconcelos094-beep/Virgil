@@ -54,7 +54,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             stagingDir = File(context.cacheDir, "import"),
         )
 
-        fun enqueue(context: Context, staged: StagedFile) {
+        fun enqueue(context: Context, staged: StagedFile): java.util.UUID {
             val request = OneTimeWorkRequestBuilder<ImportWorker>()
                 .addTag(TAG)
                 .setInputData(
@@ -67,6 +67,7 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 )
                 .build()
             WorkManager.getInstance(context).enqueue(request)
+            return request.id
         }
     }
 }

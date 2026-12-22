@@ -54,6 +54,9 @@ class PreferencesStore(context: Context) {
         val batchCharging = booleanPreferencesKey("batch_only_charging")
         val batchMinBattery = intPreferencesKey("batch_min_battery")
         val readerHintSeen = booleanPreferencesKey("reader_hint_seen")
+        val reviewMode = stringPreferencesKey("review_mode")
+        val newWordsPerDay = intPreferencesKey("new_words_per_day")
+        val shelfSort = stringPreferencesKey("shelf_sort")
         val speechAuto = booleanPreferencesKey("speech_auto_play")
         val speechIpa = booleanPreferencesKey("speech_show_ipa")
         val speechRate = floatPreferencesKey("speech_rate")
@@ -105,6 +108,9 @@ class PreferencesStore(context: Context) {
                 batchOnlyWhileCharging = p[K.batchCharging] ?: d.batchOnlyWhileCharging,
                 batchMinBattery = (p[K.batchMinBattery] ?: d.batchMinBattery).coerceIn(5, 80),
                 readerHintSeen = p[K.readerHintSeen] ?: d.readerHintSeen,
+                reviewMode = p[K.reviewMode].toEnum(d.reviewMode),
+                newWordsPerDay = p[K.newWordsPerDay] ?: d.newWordsPerDay,
+                shelfSort = p[K.shelfSort].toEnum(d.shelfSort),
             )
         }
 
@@ -115,6 +121,9 @@ class PreferencesStore(context: Context) {
     suspend fun setWidgetTheme(value: WidgetTheme) = store.edit { it[K.widgetTheme] = value.name }
     suspend fun setWidgetShowExample(value: Boolean) = store.edit { it[K.widgetExample] = value }
     suspend fun setDailyReviewLimit(value: Int) = store.edit { it[K.dailyReviewLimit] = value.coerceIn(5, 500) }
+    suspend fun setReviewMode(value: app.virgil.core.model.ReviewMode) = store.edit { it[K.reviewMode] = value.name }
+    suspend fun setNewWordsPerDay(value: Int) = store.edit { it[K.newWordsPerDay] = value.coerceIn(0, 200) }
+    suspend fun setShelfSort(value: app.virgil.core.model.ShelfSort) = store.edit { it[K.shelfSort] = value.name }
     suspend fun setOnboardingDone() = store.edit { it[K.onboardingDone] = true }
     suspend fun setSpeechAutoPlay(value: Boolean) = store.edit { it[K.speechAuto] = value }
     suspend fun setReadingMode(value: app.virgil.core.model.ReadingMode) = store.edit { it[K.readingMode] = value.name }

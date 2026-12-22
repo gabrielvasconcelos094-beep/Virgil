@@ -22,7 +22,7 @@ class ReviewRepositoryTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), VirgilDatabase::class.java).allowMainThreadQueries().build()
     private var now = 1_800_000_000_000L
     private val vocab = VocabularyRepository(db) { now }
-    private val repo = ReviewRepository(db, Fsrs(), { now }, newPerDay = 3)
+    private val repo = ReviewRepository(db, Fsrs(), { now }, newPerDay = kotlinx.coroutines.flow.flowOf(3))
 
     private suspend fun add(term: String, translation: String?) =
         vocab.saveLookup(term, Language.EN_GB, SelectionKind.Word, translation, "A sentence with $term.", null, null, 0, 0)
@@ -61,5 +61,33 @@ class ReviewRepositoryTest {
         }
         assertThat(db.vocabulary().get(1)!!.state).isEqualTo("Known")
         assertThat(repo.sessionQueue()).isEmpty()
+    }
+
+    @Test fun `desfazer devolve o cartao a situacao e o registro de antes`() = runTest {
+        add("scarcely", "mal")
+        val item = repo.sessionQueue().single()
+        // palavra nova: desfazer a primeira resposta a deixa sem cartão, como se nunca tivesse sido revisada
+        val novo = repo.snapshot(item.id)!!
+        repo.rate(item, Rating.Easy, null)
+        repo.undo(novo, rated = true)
+        assertThat(db.reviews().card(item.id)).isNull()
+        assertThat(db.vocabulary().get(item.id)!!.state).isEqualTo("New")
+        assertThat(db.reviews().observeReviewCount().first()).isEqualTo(0)
+        assertThat(repo.sessionQueue().map { it.term }).containsExactly("scarcely")
+        // já revisada: volta exatamente ao cartão anterior e só a última resposta sai do histórico
+        repo.rate(item, Rating.Good, null)
+        val antes = db.reviews().card(item.id)!!
+        now = antes.dueAt
+        val vencida = repo.snapshot(item.id)!!
+        repo.rate(repo.sessionQueue().single(), Rating.Again, null)
+        repo.undo(vencida, rated = true)
+        assertThat(db.reviews().card(item.id)).isEqualTo(antes)
+        assertThat(db.reviews().observeReviewCount().first()).isEqualTo(1)
+        // "Já conheço" não grava registro: desfazer não pode apagar o anterior
+        val s = repo.snapshot(item.id)!!
+        repo.markKnown(item.id)
+        repo.undo(s, rated = false)
+        assertThat(db.vocabulary().get(item.id)!!.state).isEqualTo("Learning")
+        assertThat(db.reviews().observeReviewCount().first()).isEqualTo(1)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilterChip
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +62,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -90,14 +93,40 @@ class VocabularyViewModel(private val repo: VocabularyRepository) : ViewModel() 
 }
 
 @Composable
-fun VocabularyRoute(repo: VocabularyRepository, openEntryId: Long? = null, onEntryConsumed: () -> Unit = {}) {
+fun VocabularyRoute(
+    repo: VocabularyRepository, openEntryId: Long? = null, onEntryConsumed: () -> Unit = {},
+    pronouncer: app.virgil.core.model.Pronouncer? = null,
+    onOpenInBook: ((bookId: Long, chapterIndex: Int, offset: Int) -> Unit)? = null,
+) {
     val vm: VocabularyViewModel = viewModel(factory = viewModelFactory { initializer { VocabularyViewModel(repo) } })
     val state by vm.state.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf(openEntryId) }
     if (openEntryId != null && selectedId != openEntryId) { selectedId = openEntryId }
 
-    VocabularyScreen(state, vm::setFilter, onAdd = { adding = true }, onSelect = { selectedId = it.id })
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var message by rememberSaveable { mutableStateOf<String?>(null) }
+    // O que vai para o arquivo é a lista na tela, com os filtros aplicados. O texto é montado na volta do seletor (a tela pode ter sido recriada).
+    var ankiChosen by rememberSaveable { mutableStateOf(false) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            val entries = vm.state.first { !it.loading }.entries
+            message = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val text = if (ankiChosen) app.virgil.core.data.StudyExport.anki(entries) else app.virgil.core.data.StudyExport.csv(entries)
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.fold({ "Arquivo salvo." }, { "Não foi possível salvar o arquivo." })
+            }
+        }
+    }
+    VocabularyScreen(
+        state, vm::setFilter, onAdd = { adding = true }, onSelect = { selectedId = it.id },
+        onExport = { anki ->
+            message = null
+            ankiChosen = anki
+            save.launch(if (anki) app.virgil.core.data.StudyExport.fileName("vocabulario-anki", "txt") else app.virgil.core.data.StudyExport.fileName("vocabulario", "csv"))
+        },
+        message = message,
+    )
 
     if (adding) {
         AddEntryDialog(onDismiss = { adding = false }, onSave = { t, tr, l, n -> vm.add(t, tr, l, n); adding = false })
@@ -109,6 +138,8 @@ fun VocabularyRoute(repo: VocabularyRepository, openEntryId: Long? = null, onEnt
             onSave = vm::save,
             onSetState = vm::setState,
             onDelete = { vm.delete(it); selectedId = null; onEntryConsumed() },
+            pronouncer = pronouncer,
+            onOpenInBook = onOpenInBook?.let { open -> { b, c, o -> selectedId = null; onEntryConsumed(); open(b, c, o) } },
         )
     }
 }
@@ -119,6 +150,8 @@ fun VocabularyScreen(
     onFilter: (VocabularyFilter) -> Unit,
     onAdd: () -> Unit,
     onSelect: (VocabularyEntry) -> Unit,
+    onExport: (anki: Boolean) -> Unit = {},
+    message: String? = null,
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     val f = state.filter
@@ -131,10 +164,19 @@ fun VocabularyScreen(
                     Row {
                         IconButton(onClick = { searching = !searching }) { Icon(Icons.Outlined.Search, "Pesquisar") }
                         IconButton(onClick = onAdd) { Icon(Icons.Outlined.Add, "Adicionar palavra") }
+                        if (state.entries.isNotEmpty()) Box {
+                            var menu by remember { mutableStateOf(false) }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.FileDownload, "Salvar a lista em um arquivo") }
+                            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                                androidx.compose.material3.DropdownMenuItem(text = { Text("Planilha (CSV)") }, onClick = { menu = false; onExport(false) })
+                                androidx.compose.material3.DropdownMenuItem(text = { Text("Cartões para o Anki") }, onClick = { menu = false; onExport(true) })
+                            }
+                        }
                     }
                 },
             )
         }
+        if (message != null) item { Text(message, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)) }
         if (searching) {
             item {
                 OutlinedTextField(

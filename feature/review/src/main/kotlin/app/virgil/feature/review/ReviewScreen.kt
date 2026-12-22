@@ -29,6 +29,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
@@ -45,7 +47,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.virgil.core.data.ReviewItem
+import app.virgil.core.data.PreferencesRepository
 import app.virgil.core.data.ReviewRepository
+import app.virgil.core.data.ReviewSnapshot
+import app.virgil.core.data.TermFinder
+import app.virgil.core.designsystem.component.ChipRow
+import app.virgil.core.designsystem.component.ListenButton
+import app.virgil.core.designsystem.component.QuietChip
+import app.virgil.core.designsystem.component.SectionLabel
+import app.virgil.core.model.Pronouncer
+import app.virgil.core.model.ReviewMode
 import app.virgil.core.designsystem.component.EmptyState
 import app.virgil.core.designsystem.component.ScreenHeader
 import app.virgil.core.designsystem.component.ThinProgress
@@ -70,8 +81,10 @@ sealed interface ReviewUi {
         val total: Int,
         val intervals: Map<Rating, String>,
         val shownAt: Long,
+        /** Há uma resposta desta sessão para desfazer. */
+        val canUndo: Boolean = false,
     ) : ReviewUi
-    data class Finished(val reviewed: Int) : ReviewUi
+    data class Finished(val reviewed: Int, val canUndo: Boolean = false) : ReviewUi
 }
 
 class ReviewViewModel(private val repo: ReviewRepository, private val clock: () -> Long = System::currentTimeMillis) : ViewModel() {
@@ -81,9 +94,15 @@ class ReviewViewModel(private val repo: ReviewRepository, private val clock: () 
     private var total = 0
     private var done = 0
 
+    /** Última resposta, com tudo o que é preciso para voltar atrás: a palavra como estava no banco e a fila da sessão. */
+    private class Undo(val snapshot: ReviewSnapshot, val rated: Boolean, val item: ReviewItem, val queue: List<ReviewItem>, val total: Int, val done: Int)
+    private var undo: Undo? = null
+    /** Uma resposta por vez: dois toques rápidos não avaliam a mesma palavra duas vezes. */
+    private var busy = false
+
     fun start() = viewModelScope.launch {
         queue.clear(); queue.addAll(repo.sessionQueue())
-        total = queue.size; done = 0
+        total = queue.size; done = 0; undo = null
         next()
     }
 
@@ -91,18 +110,45 @@ class ReviewViewModel(private val repo: ReviewRepository, private val clock: () 
 
     fun rate(rating: Rating) {
         val s = _ui.value as? ReviewUi.Session ?: return
-        viewModelScope.launch {
+        answer(s, rated = true) {
             val again = repo.rate(s.current, rating, clock() - s.shownAt)
-            done++
             // "Esqueci": a palavra volta algumas posições adiante na mesma sessão.
             if (again != null) { queue.add(minOf(3, queue.size), again); total++ }
-            next()
+        }
+    }
+
+    private fun answer(s: ReviewUi.Session, rated: Boolean, record: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                val before = repo.snapshot(s.current.id)?.let { Undo(it, rated, s.current, queue.toList(), total, done) }
+                record()
+                undo = before
+                done++
+                next()
+            } finally { busy = false }
+        }
+    }
+
+    /** Volta à palavra da última resposta, com o agendamento e a situação que ela tinha. */
+    fun undo() {
+        val u = undo ?: return
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                repo.undo(u.snapshot, u.rated)
+                undo = null
+                queue.clear(); queue.addAll(u.queue); total = u.total; done = u.done
+                _ui.value = ReviewUi.Session(u.item, true, done + 1, total, repo.preview(u.item), clock())
+            } finally { busy = false }
         }
     }
 
     fun markKnown() {
         val s = _ui.value as? ReviewUi.Session ?: return
-        viewModelScope.launch { repo.markKnown(s.current.id); done++; next() }
+        answer(s, rated = false) { repo.markKnown(s.current.id) }
     }
 
     fun close() { queue.clear(); _ui.value = ReviewUi.Idle }
@@ -110,19 +156,27 @@ class ReviewViewModel(private val repo: ReviewRepository, private val clock: () 
     private fun next() {
         val item = queue.removeFirstOrNull()
         _ui.value = if (item == null) {
-            if (total == 0) ReviewUi.Idle else ReviewUi.Finished(done)
-        } else ReviewUi.Session(item, false, done + 1, total, repo.preview(item), clock())
+            if (total == 0) ReviewUi.Idle else ReviewUi.Finished(done, canUndo = undo != null)
+        } else ReviewUi.Session(item, false, done + 1, total, repo.preview(item), clock(), canUndo = undo != null)
     }
 }
 
 @Composable
-fun ReviewRoute(repo: ReviewRepository) {
+fun ReviewRoute(repo: ReviewRepository, preferences: PreferencesRepository, pronouncer: Pronouncer? = null) {
     val vm: ReviewViewModel = viewModel(factory = viewModelFactory { initializer { ReviewViewModel(repo) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
     val now = remember(ui) { System.currentTimeMillis() }
     val due by remember(repo, ui) { repo.dueCount(now) }.collectAsStateWithLifecycle(initialValue = 0)
     val today by remember(repo, ui) { repo.reviewsSince(ReviewRepository.startOfDay(now)) }.collectAsStateWithLifecycle(initialValue = 0)
-    ReviewScreen(ui, due, today, onStart = { vm.start() }, onReveal = vm::reveal, onRate = vm::rate, onKnown = vm::markKnown, onClose = vm::close)
+    val prefs by preferences.preferences.collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope()
+    val p = prefs ?: return
+    ReviewScreen(
+        ui, due, today, onStart = { vm.start() }, onReveal = vm::reveal, onRate = vm::rate, onKnown = vm::markKnown, onClose = { pronouncer?.stop(); vm.close() },
+        mode = p.reviewMode, newPerDay = p.newWordsPerDay, pronouncer = pronouncer, onUndo = vm::undo,
+        onMode = { m -> scope.launch { preferences.update { setReviewMode(m) } } },
+        onNewPerDay = { n -> scope.launch { preferences.update { setNewWordsPerDay(n) } } },
+    )
 }
 
 @Composable
@@ -135,6 +189,12 @@ fun ReviewScreen(
     onRate: (Rating) -> Unit,
     onKnown: () -> Unit,
     onClose: () -> Unit,
+    mode: ReviewMode = ReviewMode.Word,
+    newPerDay: Int = 15,
+    pronouncer: Pronouncer? = null,
+    onUndo: () -> Unit = {},
+    onMode: (ReviewMode) -> Unit = {},
+    onNewPerDay: (Int) -> Unit = {},
 ) {
     when (ui) {
         ReviewUi.Idle -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -165,36 +225,62 @@ fun ReviewScreen(
                     else "As palavras que você consultar nos livros voltarão aqui em intervalos espaçados, sempre com a frase em que apareceram.",
                 )
             }
+            Column(Modifier.padding(top = Spacing.xl, bottom = Spacing.xxl)) {
+                SectionLabel("O que o cartão pergunta")
+                ChipRow { ReviewMode.entries.forEach { m -> QuietChip(m.labelPt, m == mode) { onMode(m) } } }
+                Text(mode.hintPt, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(horizontal = Spacing.screen))
+                SectionLabel("Palavras novas por dia", Modifier.padding(top = Spacing.lg))
+                ChipRow { (NewPerDay + newPerDay).distinct().sorted().forEach { n -> QuietChip("$n", n == newPerDay) { onNewPerDay(n) } } }
+            }
         }
         is ReviewUi.Finished -> Column(Modifier.fillMaxSize()) {
             ScreenHeader("Revisar")
             EmptyState(
                 icon = Icons.Outlined.Spa, title = "Sessão concluída",
                 message = "${ui.reviewed} ${if (ui.reviewed == 1) "revisão" else "revisões"}. Bom momento para voltar ao livro.",
-                action = { OutlinedButton(onClick = onClose) { Text("Fechar") } },
+                action = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        OutlinedButton(onClick = onClose) { Text("Fechar") }
+                        if (ui.canUndo) TextButton(onClick = onUndo) { Text("Desfazer a última resposta") }
+                    }
+                },
             )
         }
-        is ReviewUi.Session -> ReviewCard(ui, onReveal, onRate, onKnown, onClose)
+        is ReviewUi.Session -> ReviewCard(ui, mode, pronouncer, onReveal, onRate, onKnown, onUndo, onClose)
     }
 }
 
 @Composable
-private fun ReviewCard(s: ReviewUi.Session, onReveal: () -> Unit, onRate: (Rating) -> Unit, onKnown: () -> Unit, onClose: () -> Unit) {
+private fun ReviewCard(
+    s: ReviewUi.Session, mode: ReviewMode, pronouncer: Pronouncer?,
+    onReveal: () -> Unit, onRate: (Rating) -> Unit, onKnown: () -> Unit, onUndo: () -> Unit, onClose: () -> Unit,
+) {
     val item = s.current
+    val gap = remember(item.id, mode) { if (mode == ReviewMode.Cloze) item.context?.let { TermFinder.find(it, item.term) } else null }
+    val cloze = gap != null && !s.revealed      // sem a palavra na frase não há lacuna: o cartão pergunta a tradução
     Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screen)) {
         Row(Modifier.fillMaxWidth().padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Text("${s.position} de ${s.total}", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textSecondary, modifier = Modifier.weight(1f))
+            if (s.canUndo) IconButton(onClick = onUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, "Desfazer a última resposta") }
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Encerrar revisão") }
         }
         ThinProgress((s.position - 1).toFloat() / s.total.coerceAtLeast(1))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Spacing.xl), verticalArrangement = Arrangement.Center) {
             Text(item.language.displayNamePt, style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
             Spacer(Modifier.height(Spacing.sm))
-            Text(item.term, style = ForeignTermStyle.copy(fontSize = ForeignTermStyle.fontSize * 1.4f, lineHeight = ForeignTermStyle.lineHeight * 1.4f), color = Virgil.colors.textPrimary)
+            if (cloze) {
+                Text(item.translation, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = VirgilFonts.Inter, fontWeight = FontWeight.Medium), color = Virgil.colors.primary)
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.term, style = ForeignTermStyle.copy(fontSize = ForeignTermStyle.fontSize * 1.4f, lineHeight = ForeignTermStyle.lineHeight * 1.4f), color = Virgil.colors.textPrimary,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (pronouncer?.available(item.language) == true) ListenButton("Ouvir ${item.term}") { pronouncer.speak(item.term, item.language) }
+            }
             item.context?.let { ctx ->
                 Spacer(Modifier.height(Spacing.lg))
                 Text(
-                    highlighted(ctx, item.term, Virgil.colors.textPrimary),
+                    if (cloze) withGap(ctx, gap, Virgil.colors.primary) else highlighted(ctx, item.term, Virgil.colors.textPrimary),
                     style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VirgilFonts.Literata, fontStyle = FontStyle.Italic),
                     color = Virgil.colors.textSecondary,
                 )
@@ -222,7 +308,7 @@ private fun ReviewCard(s: ReviewUi.Session, onReveal: () -> Unit, onRate: (Ratin
             Button(
                 onClick = onReveal, modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
                 colors = ButtonDefaults.buttonColors(containerColor = Virgil.colors.primary, contentColor = Virgil.colors.onPrimary),
-            ) { Text("Mostrar tradução") }
+            ) { Text(if (cloze) "Mostrar palavra" else "Mostrar tradução") }
             TextButton(onClick = onKnown, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = Spacing.lg)) { Text("Já conheço esta palavra") }
         } else {
             Row(Modifier.fillMaxWidth().padding(bottom = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -240,9 +326,16 @@ private fun ReviewCard(s: ReviewUi.Session, onReveal: () -> Unit, onRate: (Ratin
 }
 
 private fun highlighted(sentence: String, term: String, color: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
-    val i = sentence.indexOf(term, ignoreCase = true)
-    if (i < 0) { append(sentence); return@buildAnnotatedString }
-    append(sentence.substring(0, i))
-    withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Normal)) { append(sentence.substring(i, i + term.length)) }
-    append(sentence.substring(i + term.length))
+    append(sentence)
+    TermFinder.find(sentence, term)?.let { addStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Normal), it.first, it.last + 1) }
 }
+
+/** A frase com um traço no lugar da palavra, sempre do mesmo tamanho: o comprimento não entrega a resposta. */
+private fun withGap(sentence: String, gap: IntRange?, color: androidx.compose.ui.graphics.Color) = buildAnnotatedString {
+    if (gap == null) { append(sentence); return@buildAnnotatedString }
+    append(sentence.substring(0, gap.first))
+    withStyle(SpanStyle(color = color, fontStyle = FontStyle.Normal, fontWeight = FontWeight.SemiBold)) { append("\u2009________\u2009") }
+    append(sentence.substring(gap.last + 1))
+}
+
+private val NewPerDay = listOf(5, 10, 15, 25)

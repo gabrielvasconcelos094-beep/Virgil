@@ -77,6 +77,8 @@ internal fun EntrySheet(
     onSave: (Long, String, String?, String?) -> Unit,
     onSetState: (Long, LearningState) -> Unit,
     onDelete: (Long) -> Unit,
+    pronouncer: app.virgil.core.model.Pronouncer? = null,
+    onOpenInBook: ((Long, Int, Int) -> Unit)? = null,
 ) {
     val entry by remember(entryFlow) { entryFlow }.collectAsState(initial = null)
     val e = entry ?: return
@@ -93,7 +95,10 @@ internal fun EntrySheet(
         ) {
             Text(e.language.displayNamePt, style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
             Spacer(Modifier.height(Spacing.xs))
-            Text(e.term, style = ForeignTermStyle, color = Virgil.colors.textPrimary)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(e.term, style = ForeignTermStyle, color = Virgil.colors.textPrimary, modifier = Modifier.weight(1f, fill = false))
+                if (pronouncer?.available(e.language) == true) app.virgil.core.designsystem.component.ListenButton("Ouvir ${e.term}") { pronouncer.speak(e.term, e.language) }
+            }
             if (!e.lemma.isNullOrBlank() && e.lemma != e.term) {
                 Text("lema: ${e.lemma}", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
             }
@@ -145,6 +150,10 @@ internal fun EntrySheet(
                     TextButton(onClick = { editing = false }) { Text("Cancelar") }
                 } else {
                     TextButton(onClick = { editing = true }) { Text("Editar") }
+                    val book = e.bookId; val chapter = e.chapterIndex
+                    if (onOpenInBook != null && book != null && chapter != null && e.bookTitle != null) {
+                        TextButton(onClick = { onOpenInBook(book, chapter, e.charOffset ?: 0) }) { Text("Ver no livro") }
+                    }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { confirmDelete = true }) { Text("Excluir", color = Virgil.colors.error) }
                 }

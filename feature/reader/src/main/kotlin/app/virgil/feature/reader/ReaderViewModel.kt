@@ -204,8 +204,7 @@ class ReaderViewModel(
                 if (p.bookId != bookId) return@collect
                 StudyHandoff.position.value = null
                 awaitOpened()
-                pace.jump()
-                goToChapter(p.chapterIndex, p.offset)
+                if (p.visit) visit(p.chapterIndex, p.offset) else { pace.jump(); goToChapter(p.chapterIndex, p.offset) }
             }
         }
         // Posição assentada (rolagem parada, página mostrada) ou, durante rolagem contínua, um ponto a cada 4 s.
@@ -267,6 +266,13 @@ class ReaderViewModel(
         if (_state.value.returnTo != null) landing = BookPlace(chapterIndex, offset)
         pace.jump()
         goToChapter(chapterIndex, offset)
+    }
+
+    /** Abre numa passagem escolhida fora do leitor. A posição salva do livro é o ponto de volta, mesmo que ainda não tenha sido mostrada. */
+    private fun visit(chapterIndex: Int, offset: Int) {
+        val saved = opened?.position
+        if (visible.value == null && saved != null) visible.value = saved.chapterIndex to saved.charOffset
+        jumpTo(chapterIndex, offset, alwaysReturn = saved != null)
     }
 
     fun returnFromJump() {

@@ -65,6 +65,7 @@ import kotlin.reflect.KClass
 @Serializable object TranslationDest
 @Serializable object AudioLibraryDest
 @Serializable object BackupDest
+@Serializable object NotebookDest
 @Serializable data class BookDetailsDest(val bookId: Long)
 @Serializable data class ReaderDest(val bookId: Long)
 
@@ -78,7 +79,7 @@ private val TopLevels = listOf(
 )
 
 @Composable
-fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened: () -> Unit = {}) {
+fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened: () -> Unit = {}, openBookId: Long? = null, onBookOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     // Toque no widget: vai para o vocabulário e abre a ficha.
     androidx.compose.runtime.LaunchedEffect(openEntryId) {
@@ -101,6 +102,22 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             val mode = container.preferences.preferences.first().readingMode
             val dest = destinationFor(id, mode, -1, 0)
             if (fromDetails) nav.navigate(dest) { popUpTo<BookDetailsDest> { inclusive = true } } else nav.navigate(dest)
+        }
+    }
+    // Livro recebido de outro app ("Abrir com" Virgil), já importado.
+    androidx.compose.runtime.LaunchedEffect(openBookId) {
+        if (openBookId != null) {
+            nav.popBackStack(LibraryDest, inclusive = false)
+            openBook(openBookId)
+            onBookOpened()
+        }
+    }
+    /** Abre o livro numa passagem escolhida no caderno ou no vocabulário; o leitor oferece a volta ao ponto em que estava. */
+    fun openPassage(bookId: Long, chapter: Int, offset: Int) {
+        openScope.launch {
+            val mode = container.preferences.preferences.first().readingMode.let { if (it == ReadingMode.Sentence) ReadingMode.Scroll else it }
+            app.virgil.feature.reader.StudyHandoff.position.value = app.virgil.feature.reader.StudyHandoff.Position(bookId, chapter, offset, visit = true)
+            nav.navigate(destinationFor(bookId, mode, chapter, offset))
         }
     }
     /** Troca de modo substitui a tela atual (Voltar continua levando à biblioteca) e leva a posição junto. */
@@ -168,11 +185,14 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                         onOpenBook = { id -> openBook(id) },
                         onOpenSettings = { nav.navigate(SettingsDest) },
                         onBookDetails = { id -> nav.navigate(BookDetailsDest(id)) },
+                        preferences = container.preferences, notebook = container.notebook,
+                        onOpenNotebook = { nav.navigate(NotebookDest) },
                     )
                 }
             }
-            composable<VocabularyDest> { SafeArea { VocabularyRoute(container.vocabulary, openEntryId = openEntryId, onEntryConsumed = onEntryOpened) } }
-            composable<ReviewDest> { SafeArea { ReviewRoute(container.reviews) } }
+            composable<VocabularyDest> { SafeArea { VocabularyRoute(container.vocabulary, openEntryId = openEntryId, onEntryConsumed = onEntryOpened, pronouncer = container.pronouncer, onOpenInBook = ::openPassage) } }
+            composable<NotebookDest> { SafeArea(includeBottom = true) { app.virgil.feature.library.NotebookRoute(container.notebook, onBack = { nav.popBackStack() }, onOpen = ::openPassage) } }
+            composable<ReviewDest> { SafeArea { ReviewRoute(container.reviews, container.preferences, container.pronouncer) } }
             composable<ProgressDest> { SafeArea { ProgressRoute(container.progress) } }
             composable<SettingsDest> {
                 SafeArea(includeBottom = true) {

@@ -8,6 +8,7 @@ import app.virgil.engine.books.parse.ParseException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 /** Importação vista pela interface. */
@@ -44,17 +45,32 @@ class ImportController(private val context: Context) {
         }
     }
 
-    /** Copia o arquivo escolhido e agenda o processamento. Devolve uma mensagem de erro, se houver. */
-    suspend fun start(uri: Uri): String? = try {
+    /** Falha ao ler um arquivo escolhido ou recebido de outro app (mostrada na biblioteca até ser dispensada). */
+    val message = MutableStateFlow<String?>(null)
+
+    /** Copia o arquivo escolhido e agenda o processamento. Devolve o id da importação, ou null (e [message]) se não deu para ler. */
+    suspend fun start(uri: Uri): UUID? = try {
         val staged = ImportWorker.importerFor(context).stage(context.contentResolver, uri)
         ImportWorker.enqueue(context, staged)
-        null
     } catch (e: ParseException) {
-        e.message
+        message.value = e.message; null
     } catch (e: SecurityException) {
-        "Sem permissão para ler o arquivo escolhido."
+        message.value = "Sem permissão para ler o arquivo escolhido."; null
     } catch (e: java.io.IOException) {
-        "Não foi possível ler o arquivo escolhido."
+        message.value = "Não foi possível ler o arquivo escolhido."; null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: RuntimeException) {   // o arquivo vem de outro app: o provedor dele pode falhar de qualquer jeito
+        message.value = "O aplicativo de origem não entregou o arquivo."; null
+    }
+
+    /** Importa e espera terminar. Devolve o livro (o novo ou o que já estava na biblioteca), ou null se a importação falhou. */
+    suspend fun importAndWait(uri: Uri): Long? {
+        val id = start(uri) ?: return null
+        val info = workManager.getWorkInfoByIdFlow(id).first { it == null || it.state.isFinished } ?: return null
+        val book = info.outputData.getLong(ImportWorker.KEY_BOOK_ID, -1L).takeIf { info.state == WorkInfo.State.SUCCEEDED && it > 0 }
+        if (book != null) dismiss(id)   // o livro vai ser aberto: o aviso de "já está na biblioteca" não ajuda
+        return book
     }
 
     fun dismiss(id: UUID) { dismissed.value = dismissed.value + id }

@@ -1,5 +1,6 @@
 package app.virgil.core.designsystem.component
 
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,5 +102,13 @@ fun NavRow(icon: ImageVector, title: String, summary: String?, onClick: () -> Un
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary, maxLines = 3)
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Virgil.colors.textSecondary, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Botão de ouvir, ao lado de uma palavra. Só deve aparecer quando há voz para o idioma. */
+@Composable
+fun ListenButton(description: String, onClick: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick = onClick) {
+        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeUp, description, tint = Virgil.colors.primary)
     }
 }

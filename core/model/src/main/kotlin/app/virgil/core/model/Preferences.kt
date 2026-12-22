@@ -60,6 +60,14 @@ enum class WidgetRefresh(val minutes: Long, val labelPt: String) {
     Daily(1440, "Uma vez por dia"),
 }
 
+/** O que a frente do cartão de revisão pergunta. */
+enum class ReviewMode(val labelPt: String, val hintPt: String) {
+    Word("Lembrar a tradução", "Você vê a palavra e a frase do livro e lembra o que ela quer dizer."),
+    Cloze("Completar a frase", "Você vê a tradução e a frase do livro com uma lacuna e lembra a palavra. Sem frase guardada, o cartão pergunta a tradução."),
+}
+
+enum class ShelfSort(val labelPt: String) { Recent("Recentes"), Title("Título"), Author("Autor"), Progress("Progresso") }
+
 enum class WidgetTheme(val labelPt: String) { System("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
 
 /**
@@ -99,6 +107,10 @@ data class AppPreferences(
     val batchMinBattery: Int = 20,
     /** A dica de primeiro uso do leitor (tocar na palavra, tocar no meio para os controles) já foi vista. */
     val readerHintSeen: Boolean = false,
+    val reviewMode: ReviewMode = ReviewMode.Word,
+    /** Palavras novas que entram na revisão por dia. */
+    val newWordsPerDay: Int = 15,
+    val shelfSort: ShelfSort = ShelfSort.Recent,
 )
 
 /**
