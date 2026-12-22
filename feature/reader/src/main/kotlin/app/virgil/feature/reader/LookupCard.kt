@@ -96,7 +96,8 @@ internal fun LookupCard(
     ) {
         Column(Modifier.navigationBarsPadding().padding(start = Spacing.xl, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     if (showKinds) {
                         QuietChip(if (l.selection.kind == SelectionKind.Expression) "Expressão" else "Palavra", isTerm) { onKind(SelectionKind.Word) }
                         QuietChip("Frase", l.selection.kind == SelectionKind.Sentence) { onKind(SelectionKind.Sentence) }
@@ -153,7 +154,11 @@ internal fun LookupCard(
             if (offerHighlight && isTerm) {
                 TonalButton("Destacar no texto", onClick = { onHighlight?.invoke() }, icon = Icons.Outlined.BorderColor, compact = true, modifier = Modifier.padding(top = Spacing.sm))
             }
-            Row(Modifier.padding(top = Spacing.sm, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            // quebra em duas linhas quando não cabe (tela estreita ou letra grande), em vez de espremer o último botão
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(top = Spacing.sm, end = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (offerHighlight && !isTerm) PrimaryButton("Destacar", onClick = { onHighlight?.invoke() }, icon = Icons.Outlined.BorderColor, compact = true)
                 if (isTerm) {
                     if (l.saved) {

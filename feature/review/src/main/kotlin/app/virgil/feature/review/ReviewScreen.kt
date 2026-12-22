@@ -311,12 +311,16 @@ private fun ReviewCard(
             ) { Text(if (cloze) "Mostrar palavra" else "Mostrar tradução") }
             TextButton(onClick = onKnown, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = Spacing.lg)) { Text("Já conheço esta palavra") }
         } else {
-            Row(Modifier.fillMaxWidth().padding(bottom = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Rating.entries.forEach { r ->
-                    OutlinedButton(onClick = { onRate(r) }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 10.dp)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(r.labelPt, style = MaterialTheme.typography.labelLarge, color = if (r == Rating.Again) Virgil.colors.accentInk else Virgil.colors.primary, textAlign = TextAlign.Center)
-                            Text(s.intervals[r].orEmpty(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
+            // com letra grande os quatro botões não cabem numa linha sem partir as palavras
+            val perRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) 2 else 4
+            Rating.entries.chunked(perRow).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    row.forEach { r ->
+                        OutlinedButton(onClick = { onRate(r) }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 10.dp)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(r.labelPt, style = MaterialTheme.typography.labelLarge, color = if (r == Rating.Again) Virgil.colors.accentInk else Virgil.colors.primary, textAlign = TextAlign.Center)
+                                Text(s.intervals[r].orEmpty(), style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary)
+                            }
                         }
                     }
                 }

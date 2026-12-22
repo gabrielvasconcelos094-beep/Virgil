@@ -96,13 +96,13 @@ class ReaderFeaturesTest {
 
     private var dark by mutableStateOf(false)
 
-    private fun open(dictionary: DictionarySource? = null) {
+    private fun open(dictionary: DictionarySource? = null, speech: app.virgil.engine.speech.SpeechEngine? = null) {
         compose.setContent {
             VirgilTheme(if (dark) ThemeMode.Dark else ThemeMode.Light) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
-                        preferences = PreferencesRepository(PreferencesStore(ctx)), translator = null, dictionary = dictionary,
+                        preferences = PreferencesRepository(PreferencesStore(ctx)), translator = null, dictionary = dictionary, speech = speech,
                         onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
@@ -277,6 +277,37 @@ class ReaderFeaturesTest {
         awaitMain { runBlocking { db.query("SELECT COUNT(*) FROM reading_sessions", null).use { it.moveToFirst(); it.getInt(0) } == 1 } }
         db.query("SELECT chars_advanced, pace_measured FROM reading_sessions", null).use { it.moveToFirst(); assertThat(it.getInt(0)).isEqualTo(400); assertThat(it.getInt(1)).isEqualTo(1) }
         androidx.lifecycle.ViewModelStore().apply { put("vm", vm) }.clear()   // vivo, continuaria ouvindo o StudyHandoff (objeto global)
+    }
+
+    private object QuietSpeech : app.virgil.engine.speech.SpeechEngine {
+        override val ready = kotlinx.coroutines.flow.MutableStateFlow(true)
+        override val speaking = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        override fun availability(language: app.virgil.core.model.Language) = app.virgil.engine.speech.VoiceAvailability.Ready
+        override fun voices(language: app.virgil.core.model.Language) = emptyList<app.virgil.engine.speech.VoiceOption>()
+        override fun speak(text: String, language: app.virgil.core.model.Language, rate: Float, voiceId: String?, id: String) {}
+        override fun speakQueue(items: List<app.virgil.engine.speech.SpeechItem>, language: app.virgil.core.model.Language, rate: Float, voiceId: String?) {}
+        override fun stop() {}
+        override fun shutdown() {}
+    }
+
+    /** Em 393 dp o botão "Ouvir" do cartão ficava com uma letra por linha e "Copiar" saía da tela. */
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi")
+    @Test fun telaEstreitaComLetraGrande() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        open(speech = QuietSpeech)
+        openControls(); shot("estreita-controles")
+        compose.onNodeWithText(noted).performTouchInput { click(Offset(1f, height - 1f)) }; compose.waitForIdle()
+        tapChar(second, second.indexOf("ladder"))
+        waitText("Ouvir")
+        shot("estreita-cartao")
+        val ouvir = compose.onNodeWithText("Ouvir").fetchSemanticsNode().boundsInRoot
+        val copiar = compose.onNodeWithContentDescription("Copiar texto").fetchSemanticsNode().boundsInRoot
+        val density = ctx.resources.displayMetrics.density
+        assertThat(ouvir.height / density).isLessThan(72f)
+        assertThat(copiar.right / density).isAtMost(360f)
+        assertThat(copiar.width / density).isAtLeast(40f)
+        compose.onNodeWithText("Frase").performClick()
+        waitText("Destacar"); shot("estreita-frase")
     }
 
     // ------------------------------------------------------------------ EPUB sintético

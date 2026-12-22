@@ -158,4 +158,26 @@ class StudyFeaturesTest {
         assertThat(names).isNotEmpty()
         assertThat(names.filter { it.contains("telemetry", ignoreCase = true) || it.startsWith("ai.onnxruntime") }).isEmpty()
     }
+
+    /** Telas principais em 360 dp com letra 30% maior: só para conferir com os olhos. */
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi")
+    @Test fun telasEstreitasComLetraGrande() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        val item = app.virgil.core.data.ReviewItem(1, "solemnity", Language.EN_GB, "solenidade", "She was struck by the solemnity of the evening.", "Ela se impressionou com a solenidade da noite.", "The Lamplighter", 2, app.virgil.engine.srs.CardState())
+        val times = mapOf(app.virgil.engine.srs.Rating.Again to "10 min", app.virgil.engine.srs.Rating.Hard to "1 d", app.virgil.engine.srs.Rating.Good to "3 d", app.virgil.engine.srs.Rating.Easy to "16 d")
+        val book = app.virgil.core.model.Book(
+            1, "The Lamplighter of the Northern Harbour", "Test Author", Language.EN_GB, null, app.virgil.core.model.BookFormat.EPUB, null, 20, 400_000, 0, null, 0.42f, null,
+            app.virgil.core.model.CefrRange(app.virgil.core.model.CefrLevel.B2, app.virgil.core.model.CefrLevel.C1, 0.7f), app.virgil.core.model.AnalysisState.Done,
+        )
+        val entry = runBlocking { word("solemnity", "solenidade", "She was struck by the solemnity of the evening."); VocabularyRepository(db).entries(app.virgil.core.data.VocabularyFilter()).first() }
+        val screens = listOf<Pair<String, @Composable () -> Unit>>(
+            "biblioteca" to { app.virgil.feature.library.LibraryScreen(app.virgil.feature.library.LibraryUiState(loading = false, books = listOf(book), totalBooks = 1, languages = listOf(Language.EN_GB), current = book, highlights = 12), onSearch = {}, onOpenBook = {}, onOpenSettings = {}) },
+            "vocabulario" to { app.virgil.feature.vocabulary.VocabularyScreen(app.virgil.feature.vocabulary.VocabularyUiState(loading = false, entries = entry), {}, {}, {}) },
+            "revisao" to { app.virgil.feature.review.ReviewScreen(app.virgil.feature.review.ReviewUi.Idle, 12, 3, {}, {}, {}, {}, {}) },
+            "revisao-cartao" to { app.virgil.feature.review.ReviewScreen(app.virgil.feature.review.ReviewUi.Session(item, true, 3, 12, times, 0, canUndo = true), 12, 3, {}, {}, {}, {}, {}, pronouncer = FakePronouncer()) },
+        )
+        var current by mutableStateOf(0)
+        show { screens[current].second() }
+        screens.forEachIndexed { i, (name, _) -> current = i; shot("estreita-$name") }
+    }
 }
