@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 class WidgetTest {
     private val row = VocabularyRow(
         7, "scarcely", null, "en-GB", "Word", "mal · quase não", "She could scarcely believe what she had witnessed.",
-        null, 1, "Mrs Dalloway", 0, 0, 2, "Learning", null,
+        null, 1, "Mrs Dalloway", 0, null, 0, 2, "Learning", null,
     )
 
     @Test fun widgetGrandeMostraTermoTraducaoIdiomaEExemplo() = runGlanceAppWidgetUnitTest {

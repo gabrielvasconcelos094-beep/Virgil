@@ -6,6 +6,7 @@ import app.virgil.core.model.Language
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.books.model.readable
 
 /** Trecho do capítulo [from, to) que o leitor deixou para trás lendo. */
 internal data class PassedSpan(val chapter: Int, val from: Int, val to: Int)
@@ -60,12 +61,13 @@ internal object PassedWords {
             if (bEnd <= span.from || bStart >= span.to) continue
             val lo = (span.from - bStart).coerceAtLeast(0)
             val hi = (span.to - bStart).coerceAtMost(b.text.length)
-            val sentences = seg.sentences(b.text)
-            for (w in seg.words(b.text)) {
+            val text = b.readable
+            val sentences = seg.sentences(text)
+            for (w in seg.words(text)) {
                 if (w.first < lo || w.first >= hi) continue
-                val token = b.text.substring(w.first, w.last + 1)
+                val token = text.substring(w.first, w.last + 1)
                 if (token.any { it.isDigit() } || token.count { it.isLetter() } < 2) continue
-                if (language != Language.DE && token[0].isUpperCase() && !startsSentence(b.text, sentences, w.first)) continue
+                if (language != Language.DE && token[0].isUpperCase() && !startsSentence(text, sentences, w.first)) continue
                 val key = termKey(token)
                 if (key.isEmpty() || key in excluded) continue
                 out.putIfAbsent(key, token)

@@ -47,6 +47,7 @@ import app.virgil.core.model.Language
 import app.virgil.core.model.MarkKind
 import app.virgil.core.model.ReadingPreferences
 import app.virgil.core.text.TextSegmenter
+import app.virgil.core.designsystem.component.LocalImages
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,7 @@ fun PageReader(
     /** Altura (px) que o cartão de consulta cobre na base da tela; a página sobe para não esconder a palavra tocada. */
     coverBottomPx: Int,
     modifier: Modifier = Modifier,
+    passages: Map<Int, List<Passage>> = emptyMap(),
 ) {
     val colors = Virgil.colors
     val density = LocalDensity.current
@@ -126,7 +128,7 @@ fun PageReader(
             // O Paginator mede com um TextMeasurer só dele: o do tema não é seguro entre threads.
             value = withContext(Dispatchers.Default) {
                 val measurer = TextMeasurer(resolver, density, androidx.compose.ui.unit.LayoutDirection.Ltr, 4)
-                Paginated(pageKey, Paginator(measurer, density, measureStyle, prefs).paginate(doc, widthPx, heightPx))
+                Paginated(pageKey, Paginator(measurer, density, measureStyle, prefs, { LocalImages.size(imagePath(it)) }).paginate(doc, widthPx, heightPx))
             }
         }
         val ready = paginated?.takeIf { it.key == pageKey }
@@ -185,13 +187,14 @@ fun PageReader(
                                     key(f.blockIndex, f.from) {
                                         val block = doc.blocks[f.blockIndex]
                                         when (block.type) {
-                                            BlockType.Image -> BookImage(block, imagePath, prefs.horizontalMarginDp, Modifier.height(with(density) { imageSlotPx(density, heightPx).toDp() }))
+                                            BlockType.Image -> BookImage(block, imagePath, prefs.horizontalMarginDp, gestures.onImage, Modifier.height(with(density) { imageSlotPx(density, heightPx, widthPx, prefs.horizontalMarginDp, block.image?.let { LocalImages.size(imagePath(it)) }).toDp() }))
                                             BlockType.Separator -> BookSeparator(base, prefs)
                                             else -> TextBlock(
                                                 block, f.blockIndex, f.from, f.to, base, prefs, selection, gestures, gap, marked,
                                                 pageNote?.takeIf { it.blockIndex == f.blockIndex },
                                                 lastOfBlock = f.lastOfBlock, bottomGap = f.showBottomGap,
                                                 onSelectionBottom = { y -> selectionBottom = y + applied[0] },
+                                                passages = passages[f.blockIndex].orEmpty(),
                                             )
                                         }
                                     }

@@ -146,7 +146,7 @@ class ReaderTest {
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
                         translator = translator, speech = speech,
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }
@@ -211,7 +211,7 @@ class ReaderTest {
                             bookId = bookId, store = store, vocabulary = VocabularyRepository(db),
                             preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
                             translator = translator, pretranslator = pre,
-                            imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                            onBack = {}, onOpenTranslationSettings = {},
                         )
                     }
                 }
@@ -291,7 +291,7 @@ class ReaderTest {
                         bookId = bookId, store = BookStore(db, files), vocabulary = vocab,
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
                         translator = null,
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }
@@ -455,7 +455,7 @@ class ReaderTest {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
-                        translator = fake, imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        translator = fake, onBack = {}, onOpenTranslationSettings = {},
                         speech = speech, ipa = ipa,
                     )
                 }
@@ -518,7 +518,7 @@ class ReaderTest {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
-                        translator = fake, imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        translator = fake, onBack = {}, onOpenTranslationSettings = {},
                         dictionary = lib,
                     )
                 }
@@ -558,7 +558,7 @@ class ReaderTest {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
-                        translator = fake, imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        translator = fake, onBack = {}, onOpenTranslationSettings = {},
                         dictionary = lib,
                     )
                 }
@@ -640,7 +640,7 @@ class ReaderTest {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db),
                         preferences = PreferencesRepository(PreferencesStore(ApplicationProvider.getApplicationContext())),
-                        translator = FakeTranslator(), imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        translator = FakeTranslator(), onBack = {}, onOpenTranslationSettings = {},
                         dictionary = lib,
                     )
                 }
@@ -739,7 +739,7 @@ class ReaderTest {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs,
-                        translator = EchoTranslator(), imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        translator = EchoTranslator(), onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }

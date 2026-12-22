@@ -51,6 +51,7 @@ internal fun VocabularyRow.toEntry(): VocabularyEntry = VocabularyEntry(
     lookupCount = lookup_count,
     state = runCatching { LearningState.valueOf(state) }.getOrDefault(LearningState.New),
     note = note,
+    charOffset = char_offset,
 )
 
 /** Chave de unicidade de um termo: minúsculas, apóstrofos tipográficos unificados, sem pontuação nas bordas. */

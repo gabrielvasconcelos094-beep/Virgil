@@ -36,7 +36,17 @@ data class VirgilColors(
     val markPronunciation: Color, // realce da palavra marcada "não sei a pronúncia" (sálvia, com sublinhado)
     val error: Color,
     val isDark: Boolean,
-)
+    /** Destaques do leitor (rosa, azul, lilás): tons afastados do mel e da sálvia das palavras marcadas. */
+    val highlightRose: Color,
+    val highlightBlue: Color,
+    val highlightLilac: Color,
+) {
+    fun highlight(c: app.virgil.core.model.HighlightColor): Color = when (c) {
+        app.virgil.core.model.HighlightColor.Rose -> highlightRose
+        app.virgil.core.model.HighlightColor.Blue -> highlightBlue
+        app.virgil.core.model.HighlightColor.Lilac -> highlightLilac
+    }
+}
 
 val PaperAndForest = VirgilColors(
     background = Color(0xFFF4F0E7),
@@ -59,6 +69,7 @@ val PaperAndForest = VirgilColors(
     markPronunciation = Color(0x4D84917A),
     error = Color(0xFFA4483A),
     isDark = false,
+    highlightRose = Color(0x59D9899A), highlightBlue = Color(0x5982AECB), highlightLilac = Color(0x59AE9BD0),
 )
 
 val MidnightLibrary = VirgilColors(
@@ -82,6 +93,7 @@ val MidnightLibrary = VirgilColors(
     markPronunciation = Color(0x7371836D),
     error = Color(0xFFD98A7C),
     isDark = true,
+    highlightRose = Color(0x66A85F72), highlightBlue = Color(0x66517F9E), highlightLilac = Color(0x667A67A3),
 )
 
 val LocalVirgilColors = staticCompositionLocalOf { PaperAndForest }

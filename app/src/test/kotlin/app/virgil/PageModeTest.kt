@@ -158,7 +158,7 @@ class PageModeTest {
                     val block = doc.blocks[f.blockIndex]
                     val box = blockBox(block, f.blockIndex, prefs.horizontalMarginDp, gap)
                     total += when (block.type) {
-                        BlockType.Image -> imageSlotPx(density, h)
+                        BlockType.Image -> imageSlotPx(density, h, w, prefs.horizontalMarginDp, null)
                         BlockType.Separator -> 0
                         else -> {
                             val st = styleFor(block, style).let { if (f.from == 0) it else it.copy(textIndent = androidx.compose.ui.text.style.TextIndent.None) }
@@ -271,7 +271,7 @@ class PageModeTest {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs, translator = null,
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }
@@ -360,7 +360,7 @@ class PageModeTest {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = store, vocabulary = VocabularyRepository(db), preferences = prefs, translator = translator, pretranslator = pre,
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }
@@ -413,7 +413,7 @@ class PageModeTest {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs, translator = null,
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }
@@ -463,7 +463,7 @@ class PageModeTest {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     ReaderRoute(
                         bookId = bookId, store = BookStore(db, files), vocabulary = VocabularyRepository(db), preferences = prefs, translator = EchoWord(),
-                        imageRoot = { File(files.root, it).absolutePath }, onBack = {}, onOpenTranslationSettings = {},
+                        onBack = {}, onOpenTranslationSettings = {},
                     )
                 }
             }

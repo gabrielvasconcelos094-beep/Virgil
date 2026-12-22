@@ -27,6 +27,8 @@ android {
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // cada classe roda num processo por vez; dois processos em paralelo (cada um com seus próprios arquivos do Robolectric)
+    testOptions.unitTests.all { it.maxParallelForks = 2 }
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -106,6 +106,19 @@ interface ReviewDao {
         log(entry)
     }
 
+    @Query("DELETE FROM review_cards WHERE vocabulary_id = :id")
+    suspend fun deleteCard(id: Long)
+
+    @Query("DELETE FROM review_logs WHERE id = (SELECT MAX(id) FROM review_logs WHERE vocabulary_id = :id)")
+    suspend fun deleteLastLog(id: Long)
+
+    /** Desfaz a última resposta: volta o cartão ao que era ([previous] nulo = palavra ainda não revisada) e apaga o registro dela. */
+    @Transaction
+    suspend fun undoLast(id: Long, previous: ReviewCardEntity?) {
+        if (previous == null) deleteCard(id) else upsert(previous)
+        deleteLastLog(id)
+    }
+
     @Query("SELECT COUNT(*) FROM review_logs")
     fun observeReviewCount(): Flow<Int>
 
@@ -130,12 +143,24 @@ interface StatsDao {
     )
     fun observeDailyReading(since: Long, tzOffsetMs: Long): Flow<List<DailyReading>>
 
+    /** Texto lido e tempo das sessões medidas no idioma (base do ritmo de leitura). */
+    @Query(
+        """
+        SELECT COALESCE(SUM(s.chars_advanced), 0) AS chars, COALESCE(SUM(s.active_ms), 0) AS ms
+        FROM reading_sessions s JOIN books b ON b.id = s.book_id
+        WHERE s.pace_measured = 1 AND s.chars_advanced > 0 AND b.language = :language AND s.started_at >= :since
+        """,
+    )
+    fun observePace(language: String, since: Long): Flow<PaceRow>
+
     @Query("SELECT COUNT(*) FROM books")
     fun observeBookCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM books WHERE finished_at IS NOT NULL")
     fun observeFinishedCount(): Flow<Int>
 }
+
+data class PaceRow(val chars: Long, val ms: Long)
 
 data class DailyReading(val day: Long, val ms: Long)
 

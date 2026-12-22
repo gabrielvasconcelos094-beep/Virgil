@@ -34,4 +34,6 @@ data class VocabularyEntry(
     val lookupCount: Int,
     val state: LearningState,
     val note: String?,
+    /** Onde a palavra está no capítulo (para abrir o livro na passagem). */
+    val charOffset: Int? = null,
 )

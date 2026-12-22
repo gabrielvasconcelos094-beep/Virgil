@@ -27,6 +27,8 @@ data class ParsedBook(
     val chapters: List<ParsedChapter>,
     val toc: List<TocItem>,
     val cover: File?,
+    /** Arquivo de origem de cada capítulo (só EPUB), para os links internos. */
+    val links: app.virgil.engine.books.model.BookLinks? = null,
 ) {
     val totalChars: Long get() = chapters.sumOf { it.charCount.toLong() }
 }

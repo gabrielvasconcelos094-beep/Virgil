@@ -212,4 +212,37 @@ class MigrationTest {
         assertThat(j.toBlock).isNull()
         room.close()
     }
+
+    /** Banco exatamente como o da 1.4.0 (versão 7), com livro, sessão e marcador: nada se perde e a tabela de destaques funciona. */
+    @Test fun `v7 para v8 preserva os dados e cria os destaques`() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test-v7.db"
+        ctx.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/app.virgil.core.database.VirgilDatabase/7.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { db ->
+            schema["entities"]!!.jsonArray.forEach { e ->
+                val o = e.jsonObject
+                val table = o["tableName"]!!.jsonPrimitive.content
+                db.execSQL(o["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                o["indices"]?.jsonArray?.forEach { i -> db.execSQL(i.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL(
+                "INSERT INTO books (title, author, language, language_variant, format, storage_dir, cover_path, content_hash, file_size, publisher, description, published_date, chapter_count, total_chars, added_at, last_opened_at, finished_at, progress, analysis_state) " +
+                    "VALUES ('Niebla', 'Unamuno', 'es-ES', NULL, 'EPUB', 'x', NULL, 'h', 1, NULL, NULL, NULL, 1, 10, 0, NULL, NULL, 0.4, 'Done')",
+            )
+            db.execSQL("INSERT INTO reading_sessions (book_id, started_at, ended_at, active_ms, chars_advanced, lookups) VALUES (1, 5, 9, 600000, 777, 3)")
+            db.execSQL("INSERT INTO bookmarks (book_id, chapter_index, char_offset, excerpt, note, created_at) VALUES (1, 0, 4, 'trecho', NULL, 5)")
+            db.version = 7
+        }
+        val room = Room.databaseBuilder(ctx, VirgilDatabase::class.java, name).allowMainThreadQueries().build()
+        assertThat(room.books().get(1)!!.title).isEqualTo("Niebla")
+        assertThat(room.books().observeBookmarks(1).first().single().excerpt).isEqualTo("trecho")
+        assertThat(room.stats().observeTotalReadingMs().first()).isEqualTo(600_000)            // o tempo lido continua contando
+        assertThat(room.stats().observePace("es-ES", 0).first().chars).isEqualTo(0)             // mas não entra no ritmo
+        val id = room.highlights().insert(app.virgil.core.database.entity.HighlightEntity(bookId = 1, chapterIndex = 0, startOffset = 0, endOffset = 5, text = "abcde", note = null, color = "Blue", createdAt = 1, updatedAt = 1))
+        room.highlights().update(id, "nota", "Rose", 2)
+        assertThat(room.highlights().observeForBook(1).first().single().note).isEqualTo("nota")
+        room.close()
+    }
 }

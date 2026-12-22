@@ -208,7 +208,6 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
                     dictionary = container.dictionaries,
                     pretranslator = container.pretranslator,
                     onSwitchMode = { mode, c, o -> switchMode(dest.bookId, mode, c, o, fromStudy = false) },
-                    imageRoot = { rel -> java.io.File(container.booksRoot, rel).absolutePath },
                     onBack = { nav.popBackStack() },
                     onOpenTranslationSettings = { nav.navigate(TranslationDest) },
                     onBookDetails = { nav.navigate(BookDetailsDest(dest.bookId)) },

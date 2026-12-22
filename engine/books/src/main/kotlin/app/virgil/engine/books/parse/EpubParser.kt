@@ -1,6 +1,7 @@
 package app.virgil.engine.books.parse
 
 import app.virgil.core.text.TextNormalizer
+import app.virgil.engine.books.model.BookLinks
 import app.virgil.engine.books.model.ChapterDoc
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -26,16 +27,11 @@ class EpubParser(
     fun parse(epub: File, outDir: File, sink: ChapterSink, onProgress: (Float) -> Unit = {}): ParsedBook {
         ZipFile(epub).use { zip ->
             checkDrm(zip)
-            val opfPath = rootfilePath(zip)
-            val opfDir = opfPath.substringBeforeLast('/', "")
-            val opf = Jsoup.parse(zip.readText(opfPath), "", Parser.xmlParser())
-
-            val manifest = opf.allTags("item").associate { it.attr("id") to ManifestItem(it.attr("id"), resolve(opfDir, it.attr("href")), it.attr("media-type"), it.attr("properties")) }
-            val spineEl = opf.allTags("spine").firstOrNull() ?: throw ParseException("O EPUB não tem spine (ordem de leitura).")
-            val itemrefs = spineEl.children().filter { it.normalName().substringAfter(':') == "itemref" }
-            val linear = itemrefs.filter { it.attr("linear") != "no" } + itemrefs.filter { it.attr("linear") == "no" }
-            val spine = linear.mapNotNull { manifest[it.attr("idref")] }.filter { it.isHtml }
-            if (spine.isEmpty()) throw ParseException("O EPUB não tem capítulos legíveis.")
+            val pkg = readPackage(zip)
+            val opf = pkg.opf
+            val manifest = pkg.manifest
+            val spineEl = pkg.spineEl
+            val spine = pkg.spine
 
             val meta = metadata(opf)
             val imageDir = File(outDir, "images").apply { mkdirs() }
@@ -61,7 +57,8 @@ class EpubParser(
 
             // Capítulos
             val chapters = ArrayList<ParsedChapter>()
-            val hrefToChapter = HashMap<String, Int>()
+            val hrefToChapter = LinkedHashMap<String, Int>()
+            val chapterFiles = ArrayList<String>()
             val anchorsByHref = HashMap<String, Map<String, Int>>()
             var startChar = 0L
             spine.forEachIndexed { i, item ->
@@ -71,9 +68,7 @@ class EpubParser(
                 val itemDir = item.path.substringBeforeLast('/', "")
                 val conv = HtmlToBlocks { src -> extractImage(resolve(itemDir, src.substringBefore('#'))) }
                 val result = conv.convert(doc.body())
-                val isCoverPage = result.blocks.size <= 2 && result.blocks.all { it.text.isBlank() } &&
-                    (i == 0 || item.properties.contains("cover"))
-                if (result.blocks.isEmpty() || (isCoverPage && coverFile != null)) {
+                if (isSkipped(result, i, item, coverFile != null)) {
                     // Página vazia ou só com a capa: aponta para o próximo capítulo real.
                     hrefToChapter[item.path] = chapters.size
                     return@forEachIndexed
@@ -85,6 +80,7 @@ class EpubParser(
                 chapters += ParsedChapter(index, chapter.title, chapter.charCount, words, startChar)
                 startChar += chapter.charCount
                 hrefToChapter[item.path] = index
+                chapterFiles += item.path
                 anchorsByHref[item.path] = result.anchors
             }
             if (chapters.isEmpty()) throw ParseException("Não foi possível extrair texto deste EPUB.")
@@ -103,11 +99,53 @@ class EpubParser(
                 c.copy(title = fromToc ?: c.title)
             }
             onProgress(1f)
-            return ParsedBook(meta, titled, toc.ifEmpty { titled.map { TocItem(it.title ?: "Capítulo ${it.index + 1}", 0, it.index, 0) } }, coverFile)
+            return ParsedBook(meta, titled, toc.ifEmpty { titled.map { TocItem(it.title ?: "Capítulo ${it.index + 1}", 0, it.index, 0) } }, coverFile, BookLinks(chapterFiles, hrefToChapter))
         }
     }
 
+    /**
+     * Só o mapa arquivo → capítulo, para livros importados antes de ele existir. Percorre o livro com as mesmas regras de [parse]
+     * (as páginas sem texto não viram capítulo), sem extrair imagens nem gravar nada.
+     */
+    fun links(epub: File): BookLinks = ZipFile(epub).use { zip ->
+        val pkg = readPackage(zip)
+        val hasCover = coverPath(pkg.opf, pkg.manifest)?.let { zip.getEntry(it) } != null
+        val files = LinkedHashMap<String, Int>()
+        val chapterFiles = ArrayList<String>()
+        pkg.spine.forEachIndexed { i, item ->
+            val itemDir = item.path.substringBeforeLast('/', "")
+            val conv = HtmlToBlocks { src ->
+                resolve(itemDir, src.substringBefore('#')).takeIf { p -> p.substringAfterLast('.', "img").lowercase().take(5) in IMAGE_EXT && zip.getEntry(p) != null }
+            }
+            val result = conv.convert(Jsoup.parse(zip.readText(item.path), "", Parser.htmlParser()).body())
+            files[item.path] = chapterFiles.size
+            if (!isSkipped(result, i, item, hasCover)) chapterFiles += item.path
+        }
+        BookLinks(chapterFiles, files)
+    }
+
+    /** Página vazia ou só com a capa: não vira capítulo. */
+    private fun isSkipped(result: HtmlToBlocks.Result, position: Int, item: ManifestItem, hasCover: Boolean): Boolean {
+        val isCoverPage = result.blocks.size <= 2 && result.blocks.all { it.text.isBlank() } && (position == 0 || item.properties.contains("cover"))
+        return result.blocks.isEmpty() || (isCoverPage && hasCover)
+    }
+
     // ---------------------------------------------------------------- partes
+
+    private class Package(val opf: Document, val manifest: Map<String, ManifestItem>, val spineEl: Element, val spine: List<ManifestItem>)
+
+    private fun readPackage(zip: ZipFile): Package {
+        val opfPath = rootfilePath(zip)
+        val opfDir = opfPath.substringBeforeLast('/', "")
+        val opf = Jsoup.parse(zip.readText(opfPath), "", Parser.xmlParser())
+        val manifest = opf.allTags("item").associate { it.attr("id") to ManifestItem(it.attr("id"), resolve(opfDir, it.attr("href")), it.attr("media-type"), it.attr("properties")) }
+        val spineEl = opf.allTags("spine").firstOrNull() ?: throw ParseException("O EPUB não tem spine (ordem de leitura).")
+        val itemrefs = spineEl.children().filter { it.normalName().substringAfter(':') == "itemref" }
+        val linear = itemrefs.filter { it.attr("linear") != "no" } + itemrefs.filter { it.attr("linear") == "no" }
+        val spine = linear.mapNotNull { manifest[it.attr("idref")] }.filter { it.isHtml }
+        if (spine.isEmpty()) throw ParseException("O EPUB não tem capítulos legíveis.")
+        return Package(opf, manifest, spineEl, spine)
+    }
 
     private data class ManifestItem(val id: String, val path: String, val mediaType: String, val properties: String) {
         val isHtml get() = mediaType.contains("html") || path.endsWith(".xhtml") || path.endsWith(".html") || path.endsWith(".htm")

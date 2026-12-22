@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -103,6 +104,9 @@ import app.virgil.core.designsystem.component.ReadingControls
 import app.virgil.core.designsystem.component.SectionLabel
 import app.virgil.core.designsystem.component.SwitchRow
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import app.virgil.core.designsystem.component.VirgilDivider
@@ -125,7 +129,6 @@ fun ReaderRoute(
     vocabulary: VocabularyRepository,
     preferences: PreferencesRepository,
     translator: Translator?,
-    imageRoot: (String) -> String,
     onBack: () -> Unit,
     onOpenTranslationSettings: () -> Unit,
     onBookDetails: () -> Unit = {},
@@ -207,7 +210,7 @@ fun ReaderRoute(
         vm = vm,
         bookmarked = state.doc != null && vm.currentPosition()?.let { (c, o) -> vm.bookmarkNear(c, o) } != null,
         bookmarks = bookmarks.map { BookmarkRow(it.id, it.chapterIndex, it.charOffset, it.excerpt) },
-        imagePath = imageRoot,
+        imagePath = vm::imagePath,
         onBack = onBack,
         onOpenTranslationSettings = onOpenTranslationSettings,
         onBookDetails = onBookDetails,
@@ -261,9 +264,17 @@ private fun ReaderScreen(
 ) {
     val paged = mode == ReadingMode.Page
     var cardHeight by remember { mutableIntStateOf(0) }
-    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type" | "audio" | "translate"
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // "toc" | "type" | "audio" | "translate" | "search" | "words"
     var focusBlock by rememberSaveable { mutableStateOf<Int?>(null) }
     val marks by vm.marks.collectAsStateWithLifecycle()
+    val highlights by vm.highlights.collectAsStateWithLifecycle()
+    val search by vm.search.collectAsStateWithLifecycle()
+    val passages = remember(state.doc, highlights, search.current, search.hits) {
+        passagesByBlock(state.doc, state.chapterIndex, highlights, search.current?.let { search.hits.getOrNull(it) })
+    }
+    var editing by rememberSaveable { mutableStateOf<Long?>(null) }      // destaque aberto para edição
+    var image by rememberSaveable { mutableStateOf<String?>(null) }      // imagem ampliada
+    var imageAlt by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     var followAudio by rememberSaveable { mutableStateOf(true) }
     val speakingId by vm.speaking.collectAsStateWithLifecycle()
@@ -289,15 +300,16 @@ private fun ReaderScreen(
     // Barra de tradução do capítulo: só aparece quando há algo traduzido (ou uma tradução em andamento) neste capítulo.
     val coverage = pretranslator?.coverage?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
     val jobNow = pretranslator?.state?.collectAsStateWithLifecycle()?.value?.takeIf { it.bookId == bookId && it.chapterIndex == state.chapterIndex }
-    val overlay = state.lookup?.let { true }      // o cartão da consulta ocupa o rodapé
+    val overlay = if (state.lookup != null || state.footnote != null) true else null      // o cartão da consulta (ou da nota) ocupa o rodapé
     val showBar = state.doc != null && overlay == null && (coverage?.anyDone == true || jobNow?.running == true)
     var controlsHeight by remember { mutableIntStateOf(0) }
 
-    BackHandler(enabled = state.lookup != null || state.controlsVisible) {
-        if (state.lookup != null) vm.clearSelection() else vm.hideControls()
+    BackHandler(enabled = state.lookup != null || state.footnote != null || state.controlsVisible) {
+        if (state.footnote != null) vm.closeFootnote() else if (state.lookup != null) vm.clearSelection() else vm.hideControls()
     }
 
     // Ao voltar da Página para a Rolagem, a lista precisa mostrar a posição que a Página estava (e vice-versa).
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val firstMode = remember { booleanArrayOf(true) }
     LaunchedEffect(paged) { if (firstMode[0]) firstMode[0] = false else vm.relocate() }
     // Restaura a posição pedida (abertura, sumário, marcador). Na Página quem atende o pedido é o próprio leitor de páginas.
@@ -305,14 +317,18 @@ private fun ReaderScreen(
         if (paged) return@LaunchedEffect
         val t = state.scrollTarget ?: return@LaunchedEffect
         listState.scrollToItem(t.blockIndex + 1)
-        if (t.fraction > 0f) {
+        // o achado da busca fica com um pouco do texto anterior à vista, não colado na borda
+        val lead = if (search.current != null) with(density) { 96.dp.roundToPx() } else 0
+        if (lead > 0) {
+            val size = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == t.blockIndex + 1 }?.size ?: 0
+            listState.scrollBy(size * t.fraction - lead)
+        } else if (t.fraction > 0f) {
             val size = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == t.blockIndex + 1 }?.size ?: 0
             if (size > 0) listState.scrollToItem(t.blockIndex + 1, (size * t.fraction).toInt())
         }
         vm.scrollConsumed()
     }
     // Mantém a passagem selecionada visível acima do cartão de consulta.
-    val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(state.lookup?.selection?.blockIndex, overlay, paged) {
         if (paged || overlay == null) return@LaunchedEffect
         val sel = state.lookup?.selection ?: return@LaunchedEffect
@@ -354,7 +370,7 @@ private fun ReaderScreen(
             else -> {
                 val top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
                 val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
-                val gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression) }
+                val gestures = remember(vm) { TextGestures(vm::tapText, vm::onBackgroundTap, vm::startExpression, vm::extendExpression, vm::finishExpression, onImage = { path, alt -> image = path; imageAlt = alt }) }
                 val note = remember(state.lookup, translationStyle) { wordNote(state.lookup, translationStyle) }
                 if (paged) {
                     val start = remember { vm.currentPosition()?.second ?: 0 }
@@ -367,7 +383,7 @@ private fun ReaderScreen(
                         onPreviousChapter = vm::previousChapterAtEnd, onNextChapter = vm::nextChapter, onBookEnd = vm::reachedEnd,
                         topInset = top, // fixo enquanto houver tradutor: a barra aparece e some (cartão, primeira tradução) sem refazer as linhas da página
                         bottomInset = bottom + if (pretranslator != null) 48.dp else 0.dp,
-                        coverBottomPx = if (overlay != null) cardHeight else 0,
+                        coverBottomPx = if (overlay != null) cardHeight else 0, passages = passages,
                     )
                 } else ChapterContent(
                     doc = doc, chapterTitle = state.chapterTitle, language = state.language, prefs = reading,
@@ -375,14 +391,14 @@ private fun ReaderScreen(
                     contentPadding = PaddingValues(top = top + 8.dp, bottom = bottom + if (overlay != null) 260.dp else if (showBar) 64.dp else 24.dp),
                     gestures = gestures,
                     imagePath = imagePath, nextChapterTitle = state.nextChapterTitle, isLastChapter = state.isLastChapter,
-                    onNextChapter = vm::nextChapter, marks = marks, note = note,
+                    onNextChapter = vm::nextChapter, marks = marks, note = note, passages = passages,
                 )
             }
         }
 
         // Linha de progresso discreta, sempre visível no rodapé. O texto rola por baixo: uma névoa na cor do papel apaga as linhas
         // que chegam ao número, em vez de deixá-las atravessar os algarismos.
-        if (!paged && !state.controlsVisible && state.lookup == null && doc != null && !showBar) {
+        if (!paged && !state.controlsVisible && overlay == null && doc != null && !showBar) {
             val paper = Virgil.colors.background
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(30.dp)
@@ -418,8 +434,16 @@ private fun ReaderScreen(
                 if (!paged) Text("${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.textSecondary, modifier = Modifier.padding(start = Spacing.sm))
             }
         }
+        val jumped = state.returnTo != null || search.current != null
+        AnimatedVisibility(jumped && overlay == null && doc != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(140)), modifier = Modifier.align(Alignment.BottomCenter)) {
+            JumpBar(
+                state.returnTo, search, onReturn = vm::returnFromJump, onHit = vm::openHit, onDismiss = { vm.dismissReturn(); vm.closeSearchHit() },
+                modifier = (if (state.controlsVisible) Modifier.padding(bottom = with(density) { controlsHeight.toDp() }) else Modifier.navigationBarsPadding())
+                    .padding(horizontal = Spacing.screen).padding(bottom = if (showBar) 56.dp else if (state.controlsVisible) Spacing.sm else 36.dp),
+            )
+        }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.TopCenter)) {
-            TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, mode = mode, modes = modes, onMode = onMode)
+            TopControls(state, bookmarked, onBack, onToc = { sheet = "toc" }, onBookmark = vm::toggleBookmarkHere, onInfo = onBookDetails, onWords = { sheet = "words" }, mode = mode, modes = modes, onMode = onMode)
         }
         AnimatedVisibility(state.controlsVisible, enter = fadeIn(tween(160)), exit = fadeOut(tween(120)), modifier = Modifier.align(Alignment.BottomCenter)) {
             Box(Modifier.onSizeChanged { controlsHeight = it.height }) {
@@ -428,6 +452,8 @@ private fun ReaderScreen(
                     audioActive = readingAloud || audioPlayback?.playing == true,
                     onTranslate = if (pretranslator != null) ({ focusBlock = null; sheet = "translate" }) else null,
                     translating = jobNow?.running == true,
+                    onSearch = { sheet = "search" },
+                    minutesLeft = vm.minutesLeftInChapter(),
                 )
             }
         }
@@ -437,7 +463,9 @@ private fun ReaderScreen(
             exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140)),
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { cardHeight = it.height },
         ) {
-            state.lookup?.let { l ->
+            val footnote = state.footnote
+            if (footnote != null) FootnoteCard(footnote, onOpen = vm::openFootnotePlace, onClose = vm::closeFootnote)
+            else state.lookup?.let { l ->
                 val speaking by vm.speaking.collectAsStateWithLifecycle()
                 val voiceReady by vm.voiceReady.collectAsStateWithLifecycle()
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -452,6 +480,8 @@ private fun ReaderScreen(
                     l, onKind = vm::expand, onSave = vm::saveSelection, onClose = vm::clearSelection, onOpenSettings = onOpenTranslationSettings, speech = controls,
                     onTranslateInContext = vm::translateInContext, onOpenDictionaryEntry = vm::openDictionaryEntry, dictionaryImages = dictionary,
                     mark = marks[app.virgil.core.data.termKey(l.text)], onMark = vm::markWord, onKnown = vm::markKnown, onShowMarking = vm::showMarking,
+                    highlight = vm.selectedHighlight(highlights), onHighlight = vm::highlightSelection,
+                    onEditHighlight = { editing = vm.selectedHighlight(highlights)?.id },
                 )
             }
         }
@@ -459,7 +489,16 @@ private fun ReaderScreen(
 
     when (sheet) {
         "toc" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
-            TocSheet(state, bookmarks, onJump = { c, o -> sheet = null; vm.goToChapter(c, o); vm.hideControls() }, onDeleteBookmark = vm::deleteBookmark)
+            TocSheet(
+                state, bookmarks, highlights, onJump = { c, o -> sheet = null; vm.closeSearchHit(); vm.jumpTo(c, o); vm.hideControls() },
+                onDeleteBookmark = vm::deleteBookmark, onEditHighlight = { editing = it },
+            )
+        }
+        "search" -> ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Virgil.colors.surface) {
+            SearchSheet(search, onQuery = vm::setSearch, onOpen = { i -> sheet = null; vm.openHit(i); vm.hideControls() })
+        }
+        "words" -> ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Virgil.colors.surface) {
+            ChapterWordsSheet(vm, state, onJump = { o -> sheet = null; vm.jumpTo(state.chapterIndex, o); vm.hideControls() })
         }
         "audio" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Virgil.colors.surface) {
             val voiceReady by vm.voiceReady.collectAsStateWithLifecycle()
@@ -482,10 +521,16 @@ private fun ReaderScreen(
             ReadingSheet(reading, theme, appPrefs, vm)
         }
     }
+    highlights.firstOrNull { it.id == editing }?.let { h ->
+        ModalBottomSheet(onDismissRequest = { editing = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Virgil.colors.surface) {
+            HighlightEditor(h, onSave = { note, color -> vm.updateHighlight(h.id, note, color); editing = null }, onDelete = { vm.deleteHighlight(h.id); editing = null })
+        }
+    }
+    image?.let { ImageViewer(imagePath(it), imageAlt, onClose = { image = null }) }
 }
 
 @Composable
-private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, mode: ReadingMode, modes: List<ReadingMode>, onMode: ((ReadingMode) -> Unit)? = null) {
+private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () -> Unit, onToc: () -> Unit, onBookmark: () -> Unit, onInfo: () -> Unit, onWords: () -> Unit, mode: ReadingMode, modes: List<ReadingMode>, onMode: ((ReadingMode) -> Unit)? = null) {
     var more by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background).statusBarsPadding()) {
@@ -498,7 +543,7 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
             IconButton(onClick = onBookmark) {
                 Icon(if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (bookmarked) "Remover marcador" else "Marcar esta página", tint = if (bookmarked) Virgil.colors.accent else Virgil.colors.textPrimary)
             }
-            IconButton(onClick = onToc) { Icon(Icons.AutoMirrored.Outlined.List, "Sumário e marcadores") }
+            IconButton(onClick = onToc) { Icon(Icons.AutoMirrored.Outlined.List, "Sumário, marcadores e destaques") }
             // Modo de leitura e informações do livro ficam juntos num menu: são coisas que se mexe poucas vezes por livro.
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "Mais opções") }
@@ -506,6 +551,10 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
                     if (onMode != null) DropdownMenuItem(
                         text = { Text("Modo de leitura") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                         onClick = { more = false; modeMenu = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Palavras do capítulo") }, leadingIcon = { Icon(Icons.Outlined.Spellcheck, null) },
+                        onClick = { more = false; onWords() },
                     )
                     DropdownMenuItem(
                         text = { Text("Sobre o livro e dificuldade") }, leadingIcon = { Icon(Icons.Outlined.Info, null) },
@@ -526,7 +575,7 @@ private fun TopControls(state: ReaderUiState, bookmarked: Boolean, onBack: () ->
 @Composable
 private fun BottomControls(
     state: ReaderUiState, onPrev: () -> Unit, onNext: () -> Unit, onType: () -> Unit, onAudio: () -> Unit, audioActive: Boolean,
-    onTranslate: (() -> Unit)? = null, translating: Boolean = false,
+    onTranslate: (() -> Unit)? = null, translating: Boolean = false, onSearch: () -> Unit = {}, minutesLeft: Int? = null,
 ) {
     Column(Modifier.fillMaxWidth().background(Virgil.colors.background).navigationBarsPadding()) {
         VirgilDivider()
@@ -534,11 +583,18 @@ private fun BottomControls(
             IconButton(onClick = onPrev, enabled = state.chapterIndex > 0) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Capítulo anterior") }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Capítulo ${state.chapterIndex + 1} de ${state.chapterCount}", style = MaterialTheme.typography.labelLarge, color = Virgil.colors.textPrimary)
-                Text("${(state.progress * 100).toInt()}% do livro", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
+                val left = when {
+                    minutesLeft == null -> ""
+                    minutesLeft <= 1 -> ", capítulo quase no fim"
+                    minutesLeft < 60 -> ", faltam $minutesLeft min no capítulo"
+                    else -> ", faltam ${minutesLeft / 60} h ${minutesLeft % 60} min no capítulo"
+                }
+                Text("${(state.progress * 100).toInt()}% do livro$left", style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
             }
             IconButton(onClick = onNext, enabled = !state.isLastChapter) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Próximo capítulo") }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = Spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
+            ControlAction(Icons.Outlined.Search, "Buscar", "Buscar no livro", onSearch)
             ControlAction(Icons.Outlined.Headphones, "Áudio", "Áudio: ler em voz alta e áudio do capítulo", onAudio, active = audioActive)
             if (onTranslate != null) ControlAction(Icons.Outlined.Translate, "Traduzir", "Tradução do capítulo", onTranslate, active = translating)
             ControlAction(Icons.Outlined.TextFields, "Texto", "Tipografia e tema", onType)
@@ -595,7 +651,10 @@ private fun ReadingSheet(reading: ReadingPreferences, theme: app.virgil.core.mod
 }
 
 @Composable
-private fun TocSheet(state: ReaderUiState, bookmarks: List<BookmarkRow>, onJump: (Int, Int) -> Unit, onDeleteBookmark: (Long) -> Unit) {
+private fun TocSheet(
+    state: ReaderUiState, bookmarks: List<BookmarkRow>, highlights: List<app.virgil.core.database.entity.HighlightEntity>,
+    onJump: (Int, Int) -> Unit, onDeleteBookmark: (Long) -> Unit, onEditHighlight: (Long) -> Unit,
+) {
     var tab by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         TabRow(
@@ -603,8 +662,9 @@ private fun TocSheet(state: ReaderUiState, bookmarks: List<BookmarkRow>, onJump:
             indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab]), height = 2.dp, color = Virgil.colors.primary) },
             divider = { VirgilDivider() },
         ) {
-            Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Sumário") })
-            Tab(tab == 1, onClick = { tab = 1 }, text = { Text("Marcadores (${bookmarks.size})") })
+            Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Sumário", maxLines = 1) })
+            Tab(tab == 1, onClick = { tab = 1 }, text = { Text(if (bookmarks.isEmpty()) "Marcadores" else "Marcadores ${bookmarks.size}", maxLines = 1) })
+            Tab(tab == 2, onClick = { tab = 2 }, text = { Text(if (highlights.isEmpty()) "Destaques" else "Destaques ${highlights.size}", maxLines = 1) })
         }
         LazyColumn(Modifier.fillMaxWidth().height(460.dp)) {
             if (tab == 0) {
@@ -618,6 +678,21 @@ private fun TocSheet(state: ReaderUiState, bookmarks: List<BookmarkRow>, onJump:
                         modifier = Modifier.fillMaxWidth().clickable { onJump(t.chapterIndex, t.charOffset) }
                             .padding(start = Spacing.screen + (16 * t.depth).dp, end = Spacing.screen, top = Spacing.md, bottom = Spacing.md),
                     )
+                }
+            } else if (tab == 2) {
+                if (highlights.isEmpty()) {
+                    item { Text("Nenhum destaque. Segure uma palavra e arraste, ou toque nela e escolha Frase ou Parágrafo; depois toque em Destacar.", style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textSecondary, modifier = Modifier.padding(Spacing.screen)) }
+                }
+                items(highlights, key = { it.id }) { h ->
+                    Row(Modifier.fillMaxWidth().clickable { onJump(h.chapterIndex, h.startOffset) }.padding(start = Spacing.screen, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.sm).height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(4.dp).fillMaxHeight().background(Virgil.colors.highlight(app.virgil.core.model.HighlightColor.of(h.color)).copy(alpha = 0.9f)))
+                        Column(Modifier.weight(1f).padding(start = Spacing.md)) {
+                            Text("Capítulo ${h.chapterIndex + 1}", style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
+                            Text(h.text, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VirgilFonts.Literata), maxLines = 3, overflow = TextOverflow.Ellipsis, color = Virgil.colors.textPrimary)
+                            h.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Virgil.colors.textSecondary) }
+                        }
+                        IconButton(onClick = { onEditHighlight(h.id) }) { Icon(Icons.Outlined.Edit, "Editar destaque", tint = Virgil.colors.textSecondary) }
+                    }
                 }
             } else {
                 if (bookmarks.isEmpty()) {

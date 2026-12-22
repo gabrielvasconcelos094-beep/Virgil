@@ -15,6 +15,8 @@ import app.virgil.engine.books.BookStore
 import app.virgil.engine.books.OpenedBook
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.books.model.readable
+import app.virgil.engine.books.model.textWithoutNoteMarks
 import app.virgil.engine.speech.IpaSource
 import app.virgil.engine.speech.SpeechEngine
 import app.virgil.engine.speech.VoiceAvailability
@@ -162,7 +164,7 @@ class StudyViewModel(
             val s = b.text.indexOf(t)
             listOf(StudyUnit(bi, s, s + t.length, t, heading))
         } else {
-            segmenter.sentences(b.text).map { r -> StudyUnit(bi, r.first, r.last + 1, b.text.substring(r.first, r.last + 1), false) }
+            segmenter.sentences(b.readable).map { r -> StudyUnit(bi, r.first, r.last + 1, b.textWithoutNoteMarks(r.first, r.last + 1), false) }
         }
     }
 

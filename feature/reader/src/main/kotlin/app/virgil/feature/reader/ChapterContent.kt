@@ -1,6 +1,8 @@
 package app.virgil.feature.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.virgil.core.designsystem.component.FileImage
+import app.virgil.core.designsystem.component.LocalImages
+import androidx.compose.foundation.layout.BoxWithConstraints
 import app.virgil.core.designsystem.theme.Virgil
 import app.virgil.core.designsystem.theme.VirgilFonts
 import app.virgil.core.model.Language
@@ -68,6 +72,7 @@ import app.virgil.core.model.ReadingPreferences
 import app.virgil.engine.books.model.Block
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.books.model.readable
 import app.virgil.engine.books.model.SpanStyle as DocSpan
 import app.virgil.core.model.TextAlign as PrefAlign
 
@@ -79,6 +84,8 @@ class TextGestures(
     val onLongPress: (blockIndex: Int, offset: Int) -> Boolean,
     val onDrag: (blockIndex: Int, offset: Int) -> Unit,
     val onDragEnd: () -> Unit,
+    /** Toque numa imagem do livro (caminho relativo, descrição). */
+    val onImage: (path: String, description: String?) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -99,6 +106,8 @@ fun ChapterContent(
     marks: Map<String, app.virgil.core.model.MarkKind> = emptyMap(),
     /** Tradução curta da palavra tocada, no estilo escolhido (balão, destaque, sublinhado ou substituição). */
     note: WordNote? = null,
+    /** Destaques e achado da busca, por bloco. */
+    passages: Map<Int, List<Passage>> = emptyMap(),
 ) {
     val colors = Virgil.colors
     val marked = remember(marks, language, colors) {
@@ -131,7 +140,7 @@ fun ChapterContent(
             BlockView(
                 block = block, index = index, base = base, prefs = prefs, selection = sel, gestures = gestures,
                 imagePath = imagePath, paragraphGap = paragraphGap, marked = marked,
-                note = note?.takeIf { it.blockIndex == index },
+                note = note?.takeIf { it.blockIndex == index }, passages = passages[index].orEmpty(),
             )
         }
         item(key = "footer") {
@@ -191,26 +200,39 @@ private fun BlockView(
     paragraphGap: Dp,
     marked: MarkedWords?,
     note: WordNote?,
+    passages: List<Passage>,
 ) {
     when (block.type) {
-        BlockType.Image -> BookImage(block, imagePath, prefs.horizontalMarginDp, Modifier.heightIn(max = PageImageMax))
+        BlockType.Image -> BookImage(block, imagePath, prefs.horizontalMarginDp, gestures.onImage, Modifier.heightIn(max = PageImageMax))
         BlockType.Separator -> BookSeparator(base, prefs)
         else -> TextBlock(
             block, index, 0, block.text.length, base, prefs, selection, gestures, paragraphGap, marked, note,
-            lastOfBlock = true, bottomGap = true,
+            lastOfBlock = true, bottomGap = true, passages = passages,
         )
     }
 }
 
 @Composable
-internal fun BookImage(block: Block, imagePath: (String) -> String, marginDp: Int, modifier: Modifier) {
-    FileImage(
-        path = block.image?.let(imagePath),
-        contentDescription = block.alt,
-        contentScale = ContentScale.Fit,
-        targetWidthPx = 1080,
-        modifier = modifier.fillMaxWidth().padding(horizontal = marginDp.dp, vertical = ImagePadding),
-    )
+internal fun BookImage(block: Block, imagePath: (String) -> String, marginDp: Int, onImage: (String, String?) -> Unit, modifier: Modifier) {
+    val path = block.image?.let(imagePath)
+    val size = remember(path) { path?.let(LocalImages::size) }
+    // O espaço da imagem é reservado antes de ela carregar (o texto abaixo não pula), e uma vinheta pequena não é esticada até a largura da página.
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = marginDp.dp, vertical = ImagePadding), contentAlignment = Alignment.Center) {
+        if (path == null || size == null) {
+            Text(
+                "Imagem indisponível" + (block.alt?.let { ": $it" } ?: ""), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+            )
+        } else {
+            val ratio = size.second.toFloat() / size.first
+            val w = minOf(maxWidth, size.first.dp, maxHeight / ratio)
+            FileImage(
+                path = path, contentDescription = block.alt ?: "Imagem", contentScale = ContentScale.Fit, targetWidthPx = 1080,
+                placeholder = { Box(Modifier.size(w, w * ratio)) },
+                modifier = Modifier.size(w, w * ratio).clickable(onClickLabel = "Ampliar imagem") { onImage(block.image!!, block.alt) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -246,6 +268,7 @@ internal fun TextBlock(
     modifier: Modifier = Modifier,
     /** Avisa a posição vertical (na tela) do fim da palavra selecionada, para o cartão de consulta não a cobrir. */
     onSelectionBottom: ((Float) -> Unit)? = null,
+    passages: List<Passage> = emptyList(),
 ) {
     val colors = Virgil.colors
     val first = from == 0
@@ -253,8 +276,8 @@ internal fun TextBlock(
     val style = styleFor(block, base).let { if (first) it else it.copy(textIndent = TextIndent.None) }
     val tint = translationWordTint()
     val sel = selection?.takeIf { it.blockIndex == index }
-    val plain = remember(block, sel, colors, marked, note) {
-        annotate(block, sel, if (note != null) Color.Transparent else colors.selection, colors.secondaryInk, marked)
+    val plain = remember(block, sel, colors, marked, note, passages) {
+        annotate(block, sel, if (note != null) Color.Transparent else colors.selection, colors.secondaryInk, marked, passages) { c -> if (c == null) colors.accent.copy(alpha = 0.38f) else colors.highlight(c) }
     }
     // Substituir troca a palavra pela tradução (com mapa de offsets); os outros estilos só colorem a palavra.
     val replaced = remember(plain, note, colors) {
@@ -414,11 +437,19 @@ fun annotate(
     selectionColor: androidx.compose.ui.graphics.Color,
     noteColor: androidx.compose.ui.graphics.Color,
     marked: MarkedWords? = null,
+    passages: List<Passage> = emptyList(),
+    passageColor: (app.virgil.core.model.HighlightColor?) -> Color = { Color.Transparent },
 ): AnnotatedString =
     buildAnnotatedString {
         append(block.text)
-        applyMarks(block.text, marked)
         val len = block.text.length
+        // o destaque é o fundo da passagem; a palavra marcada e a seleção ficam por cima dele
+        passages.forEach { p ->
+            val s = p.start.coerceIn(0, len)
+            val e = p.end.coerceIn(s, len)
+            if (e > s) addStyle(SpanStyle(background = passageColor(p.color)), s, e)
+        }
+        applyMarks(block.readable, marked)
         block.spans.forEach { sp ->
             val s = sp.start.coerceIn(0, len)
             val e = sp.end.coerceIn(s, len)

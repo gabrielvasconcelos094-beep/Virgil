@@ -106,6 +106,30 @@ data class BookmarkEntity(
 )
 
 /**
+ * Passagem destacada pelo leitor, com nota opcional. Os offsets são do texto do capítulo (o mesmo sistema dos marcadores e da
+ * posição de leitura); [text] guarda a passagem como estava, para a lista e a exportação não dependerem do arquivo do livro.
+ */
+@Entity(
+    tableName = "highlights",
+    foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["book_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["book_id", "chapter_index"]), Index("created_at")],
+)
+data class HighlightEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "book_id") val bookId: Long,
+    @ColumnInfo(name = "chapter_index") val chapterIndex: Int,
+    @ColumnInfo(name = "start_offset") val startOffset: Int,
+    /** Exclusivo. */
+    @ColumnInfo(name = "end_offset") val endOffset: Int,
+    val text: String,
+    val note: String?,
+    /** Nome de HighlightColor. */
+    val color: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
  * Vocabulário pessoal: palavras e expressões (kind = Word | Expression).
  * Unicidade por (idioma, termo normalizado): consultas repetidas incrementam lookup_count.
  */
@@ -238,6 +262,11 @@ data class ReadingSessionEntity(
     @ColumnInfo(name = "active_ms") val activeMs: Long,
     @ColumnInfo(name = "chars_advanced") val charsAdvanced: Long,
     val lookups: Int,
+    /**
+     * [charsAdvanced] conta só o que foi lido em sequência. Até a 1.4 o total incluía a posição em que o livro foi aberto e os
+     * saltos pelo sumário; essas sessões ficam com false e não entram no cálculo do ritmo de leitura.
+     */
+    @ColumnInfo(name = "pace_measured", defaultValue = "0") val paceMeasured: Boolean = false,
 )
 
 @Entity(tableName = "installed_models")

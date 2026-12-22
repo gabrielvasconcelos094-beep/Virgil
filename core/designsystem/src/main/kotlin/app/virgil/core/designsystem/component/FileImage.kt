@@ -25,6 +25,13 @@ object LocalImages {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    /** Largura e altura do arquivo, sem decodificar a imagem; null se não existe ou não é uma imagem que o sistema leia. */
+    fun size(path: String): Pair<Int, Int>? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
+    }
+
     suspend fun load(path: String, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
         val key = "$path@$targetWidthPx"
         cache.get(key)?.let { return@withContext it }

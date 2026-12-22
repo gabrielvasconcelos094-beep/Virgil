@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -79,6 +80,11 @@ internal fun LookupCard(
     onKnown: () -> Unit = {},
     /** Mostra as opções de marcar (para quem não usa os dois toques rápidos). Nulo = sem o botão. */
     onShowMarking: (() -> Unit)? = null,
+    /** Destaque em que o trecho está (null = não destacado). */
+    highlight: app.virgil.core.database.entity.HighlightEntity? = null,
+    /** Destaca o trecho. Nulo = o destaque não está disponível nesta tela. */
+    onHighlight: (() -> Unit)? = null,
+    onEditHighlight: () -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val isTerm = l.selection.kind == SelectionKind.Word || l.selection.kind == SelectionKind.Expression
@@ -133,6 +139,7 @@ internal fun LookupCard(
                     )
                 }
             }
+            if (highlight != null) HighlightLine(highlight, onEditHighlight)
             if (l.selection.kind == SelectionKind.Word && (l.saved || l.marking)) {
                 // o que a palavra tem de difícil para quem lê: só grava com a sua escolha
                 Text("O que você quer marcar?", style = MaterialTheme.typography.labelMedium, color = Virgil.colors.textSecondary, modifier = Modifier.padding(top = Spacing.sm))
@@ -141,7 +148,13 @@ internal fun LookupCard(
                     MarkKind.entries.forEach { k -> QuietChip(k.labelPt, mark == k, compact = true) { onMark(k) } }
                 }
             }
+            // frase, parágrafo e expressão podem ser destacados; a palavra tem as suas próprias marcas (e o cartão dela fica como é)
+            val offerHighlight = onHighlight != null && highlight == null && l.selection.kind != SelectionKind.Word
+            if (offerHighlight && isTerm) {
+                TonalButton("Destacar no texto", onClick = { onHighlight?.invoke() }, icon = Icons.Outlined.BorderColor, compact = true, modifier = Modifier.padding(top = Spacing.sm))
+            }
             Row(Modifier.padding(top = Spacing.sm, end = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                if (offerHighlight && !isTerm) PrimaryButton("Destacar", onClick = { onHighlight?.invoke() }, icon = Icons.Outlined.BorderColor, compact = true)
                 if (isTerm) {
                     if (l.saved) {
                         Row(Modifier.padding(horizontal = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {

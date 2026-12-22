@@ -33,10 +33,16 @@ class PageFragment(
     val showBottomGap: Boolean,
 )
 
-/** Altura reservada a uma imagem no modo Página: cabe sempre numa página, com o espaço acima e abaixo. */
-fun imageSlotPx(density: Density, heightPx: Int): Int {
+/**
+ * Altura reservada a uma imagem no modo Página: a que ela ocupa na largura do texto, sem passar de uma página, com o espaço acima e
+ * abaixo. [size] é o tamanho do arquivo em pixels; sem ele (arquivo ilegível) reserva só o lugar do aviso.
+ */
+fun imageSlotPx(density: Density, heightPx: Int, widthPx: Int, marginDp: Int, size: Pair<Int, Int>?): Int {
     val pad = with(density) { ImagePadding.roundToPx() * 2 }
-    return min(with(density) { PageImageMax.roundToPx() }, max(heightPx - pad, 1)) + pad
+    val cap = min(with(density) { PageImageMax.roundToPx() }, max(heightPx - pad, 1))
+    if (size == null) return min(cap, with(density) { 48.dp.roundToPx() }) + pad
+    val w = min(widthPx - with(density) { marginDp.dp.roundToPx() * 2 }, with(density) { size.first.dp.roundToPx() })
+    return min(cap, max(1, kotlin.math.ceil(w.toDouble() * size.second / size.first).toInt())) + pad
 }
 
 class Page(val fragments: List<PageFragment>, /** Offset, no capítulo, do primeiro caractere da página. */ val startOffset: Int)
@@ -72,6 +78,8 @@ class Paginator(
     private val density: Density,
     private val base: TextStyle,
     private val prefs: ReadingPreferences,
+    /** Tamanho em pixels de uma imagem do livro (caminho como está no bloco). */
+    private val imageSize: (String) -> Pair<Int, Int>? = { null },
 ) {
     private val gap: Dp = with(density) { paragraphGapOf(prefs).toDp() }
 
@@ -108,7 +116,7 @@ class Paginator(
             val block = blocks[bi]
             when (block.type) {
                 BlockType.Image -> {
-                    val h = imageSlotPx(density, heightPx)
+                    val h = imageSlotPx(density, heightPx, widthPx, prefs.horizontalMarginDp, block.image?.let(imageSize))
                     if (used + h > heightPx && current.isNotEmpty()) { flush(); continue }
                     current += PageFragment(bi, 0, 0, true, true); used += h; bi++
                 }

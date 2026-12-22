@@ -8,6 +8,7 @@ import androidx.room.RoomDatabase
 import app.virgil.core.database.dao.AnalysisDao
 import app.virgil.core.database.dao.BookDao
 import app.virgil.core.database.dao.ChapterAudioDao
+import app.virgil.core.database.dao.HighlightDao
 import app.virgil.core.database.dao.ModelDao
 import app.virgil.core.database.dao.PretranslationDao
 import app.virgil.core.database.dao.ProfileDao
@@ -21,6 +22,7 @@ import app.virgil.core.database.entity.ChapterAudioEntity
 import app.virgil.core.database.entity.ChapterDifficultyEntity
 import app.virgil.core.database.entity.ChapterEntity
 import app.virgil.core.database.entity.DifficultyAnalysisEntity
+import app.virgil.core.database.entity.HighlightEntity
 import app.virgil.core.database.entity.InstalledModelEntity
 import app.virgil.core.database.entity.LanguageProfileEntity
 import app.virgil.core.database.entity.LookupHistoryEntity
@@ -43,6 +45,7 @@ import app.virgil.core.database.entity.VocabularyEntity
         ReviewCardEntity::class, ReviewLogEntity::class, ReadingSessionEntity::class, InstalledModelEntity::class,
         LanguageProfileEntity::class, DifficultyAnalysisEntity::class, ChapterDifficultyEntity::class, ChapterAudioEntity::class,
         PretranslationJobEntity::class, PretranslationErrorEntity::class,
+        HighlightEntity::class,
     ],
     // v2: books.analysis_error (motivo de falha da análise de dificuldade).
     // v3: vocabulary.mark_kind (o que o leitor não sabe da palavra marcada: significado ou pronúncia).
@@ -50,7 +53,8 @@ import app.virgil.core.database.entity.VocabularyEntity
     // v5: vocabulary.origin (palavra consultada x palavra passada na leitura) e translation_cache.book_id/pinned (capítulos fixados).
     // v7: pretranslation_jobs.to_block (tradução de um trecho do capítulo, não só "daqui até o fim").
     // v6: pretranslation_jobs e pretranslation_errors (estado e medições da tradução de capítulo; só tabelas novas).
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
+    // v8: highlights (destaques e notas) e reading_sessions.pace_measured (sessões com o total de caracteres confiável).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)],
 )
 abstract class VirgilDatabase : RoomDatabase() {
     abstract fun books(): BookDao
@@ -63,11 +67,12 @@ abstract class VirgilDatabase : RoomDatabase() {
     abstract fun analysis(): AnalysisDao
     abstract fun chapterAudio(): ChapterAudioDao
     abstract fun pretranslation(): PretranslationDao
+    abstract fun highlights(): HighlightDao
 
     companion object {
         const val NAME = "virgil.db"
         /** Versão do esquema (também lida pela cópia de segurança, para recusar cópias de versões mais novas). */
-        const val VERSION = 7
+        const val VERSION = 8
 
         @Volatile private var instance: VirgilDatabase? = null
 

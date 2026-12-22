@@ -89,6 +89,7 @@ class BookImporter(
                 BookFormat.EPUB -> EpubParser().parse(original, dir, sink, onProgress)
                 BookFormat.TXT -> TxtParser().parse(original, fallbackTitle, sink).also { onProgress(1f) }
             }
+            parsed.links?.let { runCatching { files.writeLinks(dir, it) } }   // sem o mapa, o leitor o refaz na primeira nota tocada
             val language = LanguageDetector.resolve(sample.toString(), Language.fromTag(parsed.meta.language))
             val now = clock()
             val title = parsed.meta.title?.takeIf { it.isNotBlank() } ?: fallbackTitle.ifBlank { "Sem título" }

@@ -22,6 +22,7 @@ data class VocabularyRow(
     val book_id: Long?,
     val book_title: String?,
     val chapter_index: Int?,
+    val char_offset: Int?,
     val created_at: Long,
     val lookup_count: Int,
     val state: String,
@@ -37,7 +38,7 @@ interface VocabularyDao {
     @Query(
         """
         SELECT v.id, v.term, v.lemma, v.language, v.kind, v.translation, v.context_sentence, v.context_translation,
-               v.book_id, b.title AS book_title, v.chapter_index, v.created_at, v.lookup_count, v.state, v.note
+               v.book_id, b.title AS book_title, v.chapter_index, v.char_offset, v.created_at, v.lookup_count, v.state, v.note
         FROM vocabulary v LEFT JOIN books b ON b.id = v.book_id
         WHERE (:language IS NULL OR v.language = :language)
           AND (:bookId IS NULL OR v.book_id = :bookId)
@@ -53,7 +54,7 @@ interface VocabularyDao {
     @Query(
         """
         SELECT v.id, v.term, v.lemma, v.language, v.kind, v.translation, v.context_sentence, v.context_translation,
-               v.book_id, b.title AS book_title, v.chapter_index, v.created_at, v.lookup_count, v.state, v.note
+               v.book_id, b.title AS book_title, v.chapter_index, v.char_offset, v.created_at, v.lookup_count, v.state, v.note
         FROM vocabulary v LEFT JOIN books b ON b.id = v.book_id WHERE v.id = :id
         """,
     )
@@ -144,7 +145,7 @@ interface VocabularyDao {
     @Query(
         """
         SELECT v.id, v.term, v.lemma, v.language, v.kind, v.translation, v.context_sentence, v.context_translation,
-               v.book_id, b.title AS book_title, v.chapter_index, v.created_at, v.lookup_count, v.state, v.note
+               v.book_id, b.title AS book_title, v.chapter_index, v.char_offset, v.created_at, v.lookup_count, v.state, v.note
         FROM vocabulary v LEFT JOIN books b ON b.id = v.book_id
         WHERE v.state != 'Ignored' AND v.origin = 'Tap'
         ORDER BY (v.id * 2654435761 + :seed) % 1000003

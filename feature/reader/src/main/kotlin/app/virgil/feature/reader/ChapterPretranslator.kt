@@ -11,6 +11,8 @@ import app.virgil.core.model.power.PauseReason
 import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.model.BlockType
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.books.model.readable
+import app.virgil.engine.books.model.textWithoutNoteMarks
 import app.virgil.engine.translation.BatchGate
 import app.virgil.engine.translation.EngineStatus
 import app.virgil.engine.translation.TranslationEvent
@@ -167,8 +169,8 @@ class ChapterPretranslator(
                 out += Item(TranslationRequest(SelectionKind.Sentence, language, t, null, bookId, chapterIndex, background = true, pin = pin), bi)
                 return@forEachIndexed
             }
-            for (r in seg.sentences(b.text)) {
-                val sentence = b.text.substring(r.first, r.last + 1)
+            for (r in seg.sentences(b.readable)) {
+                val sentence = b.textWithoutNoteMarks(r.first, r.last + 1)
                 out += Item(TranslationRequest(SelectionKind.Sentence, language, sentence, null, bookId, chapterIndex, background = true, pin = pin), bi)
                 for (w in seg.words(sentence)) {
                     // A palavra que o toque escolhe (wordAt) é a que vale: em "est-ce" o toque dá a forma inteira e a lista de palavras a parte.

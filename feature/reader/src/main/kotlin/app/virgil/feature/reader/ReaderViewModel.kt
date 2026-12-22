@@ -18,7 +18,13 @@ import app.virgil.core.text.TextSegmenter
 import app.virgil.engine.books.BookStore
 import app.virgil.engine.books.OpenedBook
 import app.virgil.engine.books.model.BlockType
+import app.virgil.engine.books.model.BookPlace
 import app.virgil.engine.books.model.ChapterDoc
+import app.virgil.engine.books.model.linkAt
+import app.virgil.engine.books.model.readable
+import app.virgil.engine.books.model.textWithoutNoteMarks
+import app.virgil.core.model.HighlightColor
+import app.virgil.core.database.entity.HighlightEntity
 import app.virgil.engine.translation.EngineStatus
 import app.virgil.engine.translation.TranslationEvent
 import app.virgil.engine.translation.TranslationRequest
@@ -103,6 +109,10 @@ data class ReaderUiState(
     val toc: List<TocRow> = emptyList(),
     val isLastChapter: Boolean = false,
     val nextChapterTitle: String? = null,
+    /** Nota de rodapé aberta (toque na chamada da nota). */
+    val footnote: FootnoteUi? = null,
+    /** De onde o leitor saltou (sumário, busca, link…); some depois de voltar, de dispensar ou de ler um bom trecho no lugar novo. */
+    val returnTo: ReturnPoint? = null,
 )
 
 data class TocRow(val title: String, val depth: Int, val chapterIndex: Int, val charOffset: Int)
@@ -150,6 +160,9 @@ class ReaderViewModel(
     val bookmarks: StateFlow<List<BookmarkEntity>> = bookIdFlow.flatMapLatest { id -> if (id == null) emptyFlow() else store.bookmarks(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Arquivo de uma imagem do livro ([relative] é o caminho gravado no capítulo, dentro da pasta deste livro). */
+    fun imagePath(relative: String): String = opened?.let { store.imageFile(it.book, relative).absolutePath } ?: relative
+
     // Posição visível atual (capítulo, offset no capítulo)
     private val visible = MutableStateFlow<Pair<Int, Int>?>(null)
     private var loadJob: Job? = null
@@ -158,8 +171,7 @@ class ReaderViewModel(
     private var sessionStart = 0L
     private var activeMs = 0L
     private var lastPing = 0L
-    private var sessionStartChars = 0L
-    private var sessionMaxChars = 0L
+    private val pace = PaceMeter()
     private var sessionLookups = 0
 
     init {
@@ -185,8 +197,6 @@ class ReaderViewModel(
             }
             val pos = book.position
             loadChapter(pos?.chapterIndex ?: 0, pos?.charOffset ?: 0)
-            sessionStartChars = currentGlobalChars()
-            sessionMaxChars = sessionStartChars
         }
         // Voltando do modo frase/parágrafo: continua de onde o estudo parou.
         viewModelScope.launch {
@@ -194,6 +204,7 @@ class ReaderViewModel(
                 if (p.bookId != bookId) return@collect
                 StudyHandoff.position.value = null
                 awaitOpened()
+                pace.jump()
                 goToChapter(p.chapterIndex, p.offset)
             }
         }
@@ -236,8 +247,196 @@ class ReaderViewModel(
         loadChapter(index, offset)
     }
 
+    // ------------------------------------------------------------------ saltos
+
+    /** Onde o último salto pousou (enquanto o "voltar" está oferecido). */
+    private var landing: BookPlace? = null
+
+    /**
+     * Vai para outro ponto do livro por escolha do leitor (sumário, marcador, busca, destaque, link). Se for longe do ponto atual,
+     * guarda de onde ele saiu para oferecer a volta; saltos seguidos mantêm o primeiro ponto, que é onde ele estava lendo.
+     */
+    fun jumpTo(chapterIndex: Int, offset: Int, alwaysReturn: Boolean = false) {
+        val book = opened ?: return
+        val from = visible.value
+        val far = from != null && (from.first != chapterIndex || kotlin.math.abs(from.second - offset) > JUMP_CHARS)
+        if (from != null && (far || alwaysReturn) && _state.value.returnTo == null) {
+            val (c, o) = from
+            _state.update { it.copy(returnTo = ReturnPoint(BookPlace(c, o), book.globalProgress(c, o))) }
+        }
+        if (_state.value.returnTo != null) landing = BookPlace(chapterIndex, offset)
+        pace.jump()
+        goToChapter(chapterIndex, offset)
+    }
+
+    fun returnFromJump() {
+        val r = _state.value.returnTo ?: return
+        dismissReturn()
+        closeSearchHit()
+        pace.jump()
+        goToChapter(r.place.chapterIndex, r.place.offset)
+    }
+
+    fun dismissReturn() { landing = null; _state.update { it.copy(returnTo = null) } }
+
+    /** Toque num link: a chamada de uma nota abre a nota sem sair da página; os outros links levam ao destino. Devolve false se não há link. */
+    private fun followLink(blockIndex: Int, offset: Int): Boolean {
+        val book = opened ?: return false
+        val s = _state.value
+        val block = s.doc?.blocks?.getOrNull(blockIndex) ?: return false
+        val link = block.linkAt(offset) ?: return false
+        viewModelScope.launch {
+            val place = store.resolveLink(book, s.chapterIndex, link.href)
+            if (place == null) {
+                // link quebrado no arquivo do livro: o toque vale como em qualquer palavra
+                if (!tapWord(blockIndex, offset)) onBackgroundTap()
+                return@launch
+            }
+            if (!link.note) { jumpTo(place.chapterIndex, place.offset); return@launch }
+            clearSelection()
+            val note = FootnoteUi(block.text.substring(link.start, link.end).trim(), null, place)
+            _state.update { it.copy(footnote = note, controlsVisible = false) }
+            val text = store.noteText(book, place).orEmpty()
+            _state.update { st -> st.copy(footnote = st.footnote?.takeIf { it.token == note.token }?.copy(text = text) ?: st.footnote) }
+        }
+        return true
+    }
+
+    fun closeFootnote() = _state.update { it.copy(footnote = null) }
+
+    /** "Ir para a nota": abre a página das notas, com a volta garantida. */
+    fun openFootnotePlace() {
+        val p = _state.value.footnote?.place ?: return
+        closeFootnote()
+        jumpTo(p.chapterIndex, p.offset, alwaysReturn = true)
+    }
+
+    // ------------------------------------------------------------------ busca no livro
+
+    private val _search = MutableStateFlow(SearchUi())
+    val search: StateFlow<SearchUi> = _search.asStateFlow()
+    private var searchJob: Job? = null
+
+    /** Texto digitado: a busca começa sozinha pouco depois da última tecla. */
+    fun setSearch(query: String) {
+        searchJob?.cancel()
+        _search.value = SearchUi(query = query, running = query.trim().length >= app.virgil.engine.books.BookSearch.MIN_QUERY)
+        val book = opened ?: return
+        if (!_search.value.running) return
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(250)
+            store.search(book, query).collect { p ->
+                _search.update { it.copy(hits = p.hits, running = !p.done, fraction = p.fraction, limited = p.limited) }
+            }
+        }
+    }
+
+    fun openHit(index: Int) {
+        val hit = _search.value.hits.getOrNull(index) ?: return
+        _search.update { it.copy(current = index) }
+        jumpTo(hit.chapterIndex, hit.start)
+    }
+
+    /** Tira o realce do achado (a lista de resultados continua lá para a próxima vez que a busca abrir). */
+    fun closeSearchHit() = _search.update { it.copy(current = null) }
+
+    // ------------------------------------------------------------------ destaques e notas
+
+    val highlights: StateFlow<List<HighlightEntity>> = bookIdFlow.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else store.highlights(id) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private var lastColor = HighlightColor.Rose
+
+    /** Trecho selecionado, em offsets do capítulo. */
+    private fun selectionRange(): Triple<Int, Int, Int>? {
+        val s = _state.value
+        val sel = s.lookup?.selection ?: return null
+        val block = s.doc?.blocks?.getOrNull(sel.blockIndex) ?: return null
+        return Triple(s.chapterIndex, block.start + sel.start, block.start + sel.end)
+    }
+
+    /** Destaque em que a seleção aberta está, se houver. */
+    fun selectedHighlight(all: List<HighlightEntity>): HighlightEntity? = selectionRange()?.let { (c, a, b) -> highlightCovering(all, c, a, b) }
+
+    /** Destaca a seleção aberta, na última cor usada. A nota é escrita depois, no mesmo cartão. */
+    fun highlightSelection() {
+        val l = _state.value.lookup ?: return
+        val (chapter, start, end) = selectionRange() ?: return
+        if (highlightCovering(highlights.value, chapter, start, end) != null) return
+        viewModelScope.launch { store.addHighlight(bookId, chapter, start, end, l.text, lastColor) }
+    }
+
+    fun updateHighlight(id: Long, note: String?, color: HighlightColor) {
+        lastColor = color
+        viewModelScope.launch { store.updateHighlight(id, note, color) }
+    }
+
+    fun deleteHighlight(id: Long) = viewModelScope.launch { store.deleteHighlight(id) }
+
+    // ------------------------------------------------------------------ palavras do capítulo
+
+    private val _chapterWords = MutableStateFlow<ChapterWordsUi>(ChapterWordsUi.Loading)
+    val chapterWords: StateFlow<ChapterWordsUi> = _chapterWords.asStateFlow()
+    private var wordsJob: Job? = null
+
+    /** Monta a lista do capítulo aberto. Só lê o texto, a lista de frequência e o dicionário importado; não usa o modelo de tradução. */
+    fun loadChapterWords(rareOnly: Boolean = false) {
+        val s = _state.value
+        val doc = s.doc ?: return
+        val language = opened?.language ?: return
+        wordsJob?.cancel()
+        _chapterWords.value = ChapterWordsUi.Loading
+        wordsJob = viewModelScope.launch {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                ChapterVocabulary.candidates(doc, language, TextSegmenter(language), app.virgil.engine.analysis.FrequencyList.load(language), if (rareOnly) ChapterVocabulary.RARE else ChapterVocabulary.COMMON)
+            }
+            val known = vocabulary.knownKeys(language, list.map { it.key })
+            val top = list.filter { it.key !in known }.take(ChapterVocabulary.LIMIT)
+            val hasDictionary = dictionary?.hasDictionaryFor(language) == true
+            val words = top.map { w ->
+                val gloss = if (hasDictionary) runCatching { ChapterVocabulary.gloss(dictionary!!.lookup(language, w.term)) }.getOrNull() else null
+                w.copy(gloss = gloss, saved = vocabulary.findByTerm(w.term, language) != null)
+            }
+            _chapterWords.value = ChapterWordsUi.Ready(s.chapterIndex, words, hasDictionary, rareOnly)
+        }
+    }
+
+    private fun updateWords(f: (List<ChapterWord>) -> List<ChapterWord>) =
+        _chapterWords.update { u -> if (u is ChapterWordsUi.Ready) u.copy(words = f(u.words)) else u }
+
+    fun saveChapterWord(w: ChapterWord) {
+        val book = opened ?: return
+        val chapter = _state.value.chapterIndex
+        viewModelScope.launch {
+            vocabulary.saveLookup(w.term, book.language ?: Language.EN_GB, SelectionKind.Word, w.gloss, w.sentence, null, book.book.id, chapter, w.offset)
+            updateWords { l -> l.map { if (it.key == w.key) it.copy(saved = true) else it } }
+        }
+    }
+
+    fun knowChapterWord(w: ChapterWord) {
+        val language = opened?.language ?: return
+        val chapter = _state.value.chapterIndex
+        viewModelScope.launch {
+            val existing = vocabulary.findByTerm(w.term, language)
+            if (existing != null) vocabulary.markKnown(existing.first) else vocabulary.markReadAsKnown(language, listOf(w.term), bookId, chapter)
+            updateWords { l -> l.filterNot { it.key == w.key } }
+        }
+    }
+
+    // ------------------------------------------------------------------ tempo restante
+
+    private val charsPerMinute: StateFlow<Float?> = languageFlow.flatMapLatest { l -> if (l == null) flowOf(null) else store.charsPerMinute(l) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Minutos até o fim do capítulo no ritmo medido do leitor neste idioma; null enquanto não há leitura medida suficiente. */
+    fun minutesLeftInChapter(): Int? {
+        val cpm = charsPerMinute.value ?: return null
+        val doc = _state.value.doc ?: return null
+        val left = (doc.charCount - (visible.value?.second ?: 0)).coerceAtLeast(0)
+        return kotlin.math.ceil(left / cpm).toInt()
+    }
+
     /** Capítulo anterior, já no fim dele (passar a última página para trás). */
-    fun previousChapterAtEnd() = goToChapter(_state.value.chapterIndex - 1, Int.MAX_VALUE)
+    fun previousChapterAtEnd() { pace.jump(); goToChapter(_state.value.chapterIndex - 1, Int.MAX_VALUE) }
 
     /** Próximo capítulo pela página/rodapé (não por sumário ou marcador): o que sobrou do capítulo atual conta como lido. */
     fun nextChapter() { finishChapter(); goToChapter(_state.value.chapterIndex + 1) }
@@ -247,7 +446,8 @@ class ReaderViewModel(
         val doc = s.doc ?: return
         viewModelScope.launch { trackReading(s.chapterIndex, doc.charCount) }
     }
-    fun previousChapter() = goToChapter(_state.value.chapterIndex - 1)
+    /** Voltar um capítulo é procurar algo atrás, não ler em sequência. */
+    fun previousChapter() { pace.jump(); goToChapter(_state.value.chapterIndex - 1) }
 
     private fun loadChapter(index: Int, offset: Int) {
         val book = opened ?: return
@@ -281,6 +481,7 @@ class ReaderViewModel(
             }
             reading.reset()
             visible.value = index to offset
+            if (sessionStart > 0) pace.at(currentGlobalChars())
             // Pré-carrega o próximo capítulo no cache, para virar o capítulo sem espera.
             book.chapters.getOrNull(index + 1)?.let { runCatching { store.chapter(book.book, it) } }
         }
@@ -316,7 +517,8 @@ class ReaderViewModel(
         visible.value = s.chapterIndex to offset
         opened?.let { b -> _state.update { it.copy(progress = b.globalProgress(s.chapterIndex, offset)) } }
         ping()
-        sessionMaxChars = maxOf(sessionMaxChars, currentGlobalChars())
+        pace.at(currentGlobalChars())
+        landing?.let { l -> if (s.chapterIndex != l.chapterIndex || offset - l.offset > RETURN_EXPIRES_CHARS) dismissReturn() }
     }
 
     fun reachedEnd() {
@@ -328,7 +530,8 @@ class ReaderViewModel(
     // ------------------------------------------------------------------ controles
 
     fun onBackgroundTap() {
-        if (_state.value.lookup != null) clearSelection() else _state.update { it.copy(controlsVisible = !it.controlsVisible) }
+        if (_state.value.footnote != null) closeFootnote()
+        else if (_state.value.lookup != null) clearSelection() else _state.update { it.copy(controlsVisible = !it.controlsVisible) }
         ping()
     }
 
@@ -362,10 +565,15 @@ class ReaderViewModel(
     @Volatile var screenReader = false
 
     fun tapText(blockIndex: Int, offset: Int): Boolean {
+        if (_state.value.footnote != null) { closeFootnote(); return true }
+        return followLink(blockIndex, offset) || tapWord(blockIndex, offset)
+    }
+
+    private fun tapWord(blockIndex: Int, offset: Int): Boolean {
         val doc = _state.value.doc ?: return false
         val block = doc.blocks.getOrNull(blockIndex) ?: return false
         if (block.type == BlockType.Image || block.type == BlockType.Separator) return false
-        val word = segmenter.wordAt(block.text, offset) ?: return false
+        val word = segmenter.wordAt(block.readable, offset) ?: return false
         val sel = TextSelection(blockIndex, word.first, word.last + 1, SelectionKind.Word)
         // Com leitor de tela ligado, o toque duplo é o gesto de ativar do próprio TalkBack: vale o modo "falar e oferecer".
         val mode = if (screenReader) app.virgil.core.model.WordTapMode.Offer else prefs.value?.wordTapMode ?: app.virgil.core.model.WordTapMode.Pronounce
@@ -390,7 +598,7 @@ class ReaderViewModel(
 
     fun startExpression(blockIndex: Int, offset: Int): Boolean {
         val block = _state.value.doc?.blocks?.getOrNull(blockIndex) ?: return false
-        val word = segmenter.wordAt(block.text, offset) ?: return false
+        val word = segmenter.wordAt(block.readable, offset) ?: return false
         dragAnchor = word.first
         select(TextSelection(blockIndex, word.first, word.last + 1, SelectionKind.Word), translate = false)
         return true
@@ -401,9 +609,9 @@ class ReaderViewModel(
         val sel = _state.value.lookup?.selection ?: return
         if (sel.blockIndex != blockIndex) return
         val block = _state.value.doc?.blocks?.getOrNull(blockIndex) ?: return
-        val word = segmenter.wordAt(block.text, offset) ?: return
+        val word = segmenter.wordAt(block.readable, offset) ?: return
         val start = minOf(anchor, word.first)
-        val anchorWord = segmenter.wordAt(block.text, anchor) ?: return
+        val anchorWord = segmenter.wordAt(block.readable, anchor) ?: return
         val end = maxOf(anchorWord.last + 1, word.last + 1)
         val kind = if (block.text.substring(start, end).contains(' ')) SelectionKind.Expression else SelectionKind.Word
         if (start != sel.start || end != sel.end) select(TextSelection(blockIndex, start, end, kind), translate = false)
@@ -420,7 +628,7 @@ class ReaderViewModel(
         val block = _state.value.doc?.blocks?.getOrNull(l.selection.blockIndex) ?: return
         val sel = l.selection
         val next = when (kind) {
-            SelectionKind.Sentence -> segmenter.sentenceAround(block.text, sel.start, sel.end).let { TextSelection(sel.blockIndex, it.first, it.last + 1, kind) }
+            SelectionKind.Sentence -> segmenter.sentenceAround(block.readable, sel.start, sel.end).let { TextSelection(sel.blockIndex, it.first, it.last + 1, kind) }
             SelectionKind.Paragraph -> TextSelection(sel.blockIndex, 0, block.text.length, kind)
             else -> lastWordSelection?.takeIf { it.blockIndex == sel.blockIndex } ?: return
         }
@@ -432,10 +640,10 @@ class ReaderViewModel(
     private fun select(sel: TextSelection, translate: Boolean = true, marking: Boolean = false, autoMark: Boolean = true) {
         val block = _state.value.doc?.blocks?.getOrNull(sel.blockIndex) ?: return
         if (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) lastWordSelection = sel
-        val text = block.text.substring(sel.start, sel.end)
+        val text = block.textWithoutNoteMarks(sel.start, sel.end)
         reading.touch(text, segmenter)
         val context = if (sel.kind == SelectionKind.Word || sel.kind == SelectionKind.Expression) {
-            segmenter.sentenceAround(block.text, sel.start, sel.end).let { block.text.substring(it.first, it.last + 1) }
+            segmenter.sentenceAround(block.readable, sel.start, sel.end).let { block.textWithoutNoteMarks(it.first, it.last + 1) }
         } else null
         translateJob?.cancel()
         savedLookup = null
@@ -470,7 +678,7 @@ class ReaderViewModel(
         if (translate && isTerm && prefs.value?.speech?.autoPlay != false) speak()
         ipaJob?.cancel()
         if (wantsIpa) {
-            val before = wordsBefore(block.text, sel.start)
+            val before = wordsBefore(block.readable, sel.start)
             ipaJob = viewModelScope.launch {
                 val p = runCatching { ipa?.lookup(opened?.language ?: Language.EN_GB, text, before) }.getOrNull()
                 val ui = if (p == null) IpaUi.Missing else IpaUi.Found(p.ipa, p.note)
@@ -691,7 +899,8 @@ class ReaderViewModel(
         val now = clock()
         sessionStart = now; lastPing = now; activeMs = 0; sessionLookups = 0
         reading.reset()
-        sessionStartChars = currentGlobalChars(); sessionMaxChars = sessionStartChars
+        pace.reset()
+        if (visible.value != null) pace.at(currentGlobalChars())
     }
 
     fun onStopReading() {
@@ -699,7 +908,7 @@ class ReaderViewModel(
         ping()
         val start = sessionStart
         val active = activeMs
-        val chars = (sessionMaxChars - sessionStartChars).coerceAtLeast(0)
+        val chars = pace.total
         val lookups = sessionLookups
         val pos = visible.value
         viewModelScope.launch {
