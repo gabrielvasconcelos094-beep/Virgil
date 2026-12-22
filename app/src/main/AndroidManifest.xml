@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Desde o Android 11 um app só enxerga os mecanismos de voz do aparelho se declarar que os procura. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".VirgilApplication"
         android:allowBackup="true"
@@ -76,6 +83,7 @@
             android:name=".RestartActivity"
             android:exported="false"
             android:process=":restart"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

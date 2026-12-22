@@ -27,7 +27,16 @@ class ImportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         )
         if (!staged.file.exists()) return Result.failure(error("O arquivo temporário não existe mais."))
         val importer = importerFor(applicationContext)
-        return when (val r = importer.import(staged) { p -> setProgressAsync(workDataOf(KEY_PROGRESS to p, KEY_NAME to staged.displayName)) }) {
+        val outcome = try {
+            importer.import(staged) { p -> setProgressAsync(workDataOf(KEY_PROGRESS to p, KEY_NAME to staged.displayName)) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // sem isto o WorkManager descarta o motivo e o aviso na biblioteca não diz nem qual foi o arquivo
+            android.util.Log.e("VirgilImport", "falha ao importar", e)
+            ImportOutcome.Failed("Não foi possível importar o arquivo (${e.javaClass.simpleName}).")
+        }
+        return when (val r = outcome) {
             is ImportOutcome.Imported -> Result.success(workDataOf(KEY_BOOK_ID to r.bookId, KEY_TITLE to r.title))
             is ImportOutcome.Duplicate -> Result.success(workDataOf(KEY_BOOK_ID to r.bookId, KEY_TITLE to r.title, KEY_DUPLICATE to true))
             is ImportOutcome.Failed -> Result.failure(error(r.reason))

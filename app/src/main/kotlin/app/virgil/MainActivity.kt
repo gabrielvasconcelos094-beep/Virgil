@@ -25,6 +25,9 @@ class MainActivity : ComponentActivity() {
     /** Livro recebido de outro app, já importado e pronto para abrir. */
     private val pendingBook = MutableStateFlow<Long?>(null)
 
+    /** Quantas vezes outro app mandou arquivos: a cada uma o app vai à biblioteca, onde aparecem o andamento e um eventual erro. */
+    private val received = MutableStateFlow(0)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readEntry(intent)
@@ -38,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private fun readBooks(intent: Intent?) {
         val uris = SharedBooks.from(intent)
         if (uris.isEmpty()) return
+        received.value++
         val container = (application as VirgilApplication).container
         container.appScope.launch {
             if (uris.size == 1) container.imports.importAndWait(uris.single())?.let { pendingBook.value = it }
@@ -69,8 +73,9 @@ class MainActivity : ComponentActivity() {
             }
             val entry by pendingEntry.collectAsStateWithLifecycle()
             val book by pendingBook.collectAsStateWithLifecycle()
+            val arrivals by received.collectAsStateWithLifecycle()
             VirgilTheme(mode) {
-                VirgilApp(container, openEntryId = entry, onEntryOpened = { pendingEntry.value = null }, openBookId = book, onBookOpened = { pendingBook.value = null })
+                VirgilApp(container, openEntryId = entry, onEntryOpened = { pendingEntry.value = null }, arrivals = arrivals, openBookId = book, onBookOpened = { pendingBook.value = null })
             }
         }
     }

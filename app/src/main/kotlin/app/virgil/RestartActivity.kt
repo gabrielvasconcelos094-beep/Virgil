@@ -8,7 +8,7 @@ import android.os.Process
 
 /**
  * Reinicia o Virgil depois de preparar uma restauração. Roda num processo à parte (":restart"): encerra o processo
- * principal e abre o app de novo, que aplica a restauração em [VirgilApplication.onCreate] antes de abrir o banco.
+ * principal e abre o app de novo (em outra tarefa, por isso o taskAffinity vazio no manifesto), que aplica a restauração em [VirgilApplication.onCreate] antes de abrir o banco.
  */
 class RestartActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,6 +19,12 @@ class RestartActivity : Activity() {
             startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         finish()
+    }
+
+    // Encerrar aqui, e não logo após o startActivity: se o processo morre com a abertura em curso, o Android a descarta
+    // e o leitor fica na tela inicial (visto no Android 11).
+    override fun onDestroy() {
+        super.onDestroy()
         Runtime.getRuntime().exit(0)
     }
 

@@ -79,7 +79,7 @@ private val TopLevels = listOf(
 )
 
 @Composable
-fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened: () -> Unit = {}, openBookId: Long? = null, onBookOpened: () -> Unit = {}) {
+fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened: () -> Unit = {}, arrivals: Int = 0, openBookId: Long? = null, onBookOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     // Toque no widget: vai para o vocabulário e abre a ficha.
     androidx.compose.runtime.LaunchedEffect(openEntryId) {
@@ -103,6 +103,10 @@ fun VirgilApp(container: AppContainer, openEntryId: Long? = null, onEntryOpened:
             val dest = destinationFor(id, mode, -1, 0)
             if (fromDetails) nav.navigate(dest) { popUpTo<BookDetailsDest> { inclusive = true } } else nav.navigate(dest)
         }
+    }
+    // Chegaram arquivos de outro app: a biblioteca mostra o andamento e, se algo der errado, o motivo.
+    androidx.compose.runtime.LaunchedEffect(arrivals) {
+        if (arrivals > 0) nav.popBackStack(LibraryDest, inclusive = false)
     }
     // Livro recebido de outro app ("Abrir com" Virgil), já importado.
     androidx.compose.runtime.LaunchedEffect(openBookId) {

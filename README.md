@@ -26,6 +26,8 @@ Livros em português também podem ser lidos.
 | 0.4 | Dicionários EPUB, imagens nos verbetes e interface refinada | ✅ ([relatório](docs/entrega-0.4.md)) |
 | 0.5 | Modos Página, Frase, Parágrafo e Rolagem; marcas "não sei"; tradução no texto em 4 estilos | ✅ ([relatório](docs/entrega-0.5.md)) |
 | 0.6 | Tradução da palavra em contexto (IA, dicionário ou desligada); áudio de capítulo (voz do sistema ou voz neural opcional); gerenciador de modelos com exportação e importação verificadas | ✅ ([relatório](docs/entrega-0.6.md)) |
+| 0.7 a 1.4 | Janela de tradução à frente, vocabulário que cresce com a leitura, trabalho pesado só quando convém, cartão com o dicionário destacado, interface refeita, cópia de segurança | ✅ ([1.0](docs/entrega-1.0.0.md) · [1.2](docs/entrega-1.2.1.md) · [1.3](docs/entrega-1.3.0.md) · [1.4](docs/entrega-1.4.0.md)) |
+| 1.5 | Destaques e notas, caderno, busca no livro, notas de rodapé, palavras do capítulo, revisão com lacuna, abrir EPUB de outros apps; correção de falhas que só apareciam no Android de verdade | ✅ ([relatório](docs/entrega-1.5.0.md)) |
 
 O que já funciona de verdade nesta versão:
 
@@ -35,6 +37,11 @@ O que já funciona de verdade nesta versão:
 - **Leitor:** renderização nativa com a tipografia escolhida, hifenização no idioma do livro,
   capítulos, sumário (com âncoras internas), marcadores, retomada automática da posição, progresso,
   modo imersivo, painel "Aa" (fonte, tamanho, entrelinha, parágrafos, margens, alinhamento, tema).
+- **Destaques e notas:** destaque uma frase, um parágrafo ou uma expressão em três cores e escreva uma nota. O **Caderno**
+  reúne os destaques de todos os livros, abre cada um na passagem e salva tudo em Markdown.
+- **Navegação:** busca no livro inteiro (sem diferenciar acentos), notas de rodapé abertas sobre a página, volta ao ponto de
+  leitura depois de um salto, tempo que falta no capítulo pelo seu ritmo, imagens ampliáveis.
+- **Palavras do capítulo:** as menos comuns, com a tradução do seu dicionário, para salvar antes de ler.
 - **Seleção:** toque = palavra (com elisões do francês/italiano), pressão longa + arraste =
   expressão, e expansão para frase ou parágrafo no cartão de consulta; salvar no vocabulário com a
   frase original, o livro e o capítulo.
@@ -48,8 +55,8 @@ O que já funciona de verdade nesta versão:
   características (léxico, sintaxe, gramática, expressões e estilo) e modelo calibrado em textos de
   nível conhecido (44% de acerto exato, 90,5% a ±1 nível na validação cruzada), faixa por livro e
   por capítulo, confiança medida e comparação com o nível declarado pelo leitor.
-- **Revisão espaçada (FSRS-5):** palavras vencidas + até 15 novas por dia, sempre com a frase do
-  livro; respostas Esqueci/Difícil/Bom/Fácil com o próximo intervalo visível; palavras com memória
+- **Revisão espaçada (FSRS-5):** palavras vencidas + as novas do dia (5 a 25, você escolhe), sempre com a frase do
+  livro, lembrando a tradução ou completando a lacuna; som da palavra; desfazer a última resposta; respostas Esqueci/Difícil/Bom/Fácil com o próximo intervalo visível; palavras com memória
   estável (≥ 90 dias) passam a "aprendidas".
 - **Widget:** palavra do vocabulário com tradução e frase de origem; frequência de troca e tema
   configuráveis; abre a ficha da palavra ao toque; funciona offline.
@@ -65,8 +72,7 @@ O que já funciona de verdade nesta versão:
 
 ## Instalação
 
-1. Baixe o APK (`dist/Virgil-0.6.0.apk`, ou `app/build/outputs/apk/release/app-release.apk` após
-   compilar) para o celular Android (9 ou superior, ARM64).
+1. Copie o APK (`app/build/outputs/apk/release/app-release.apk` após compilar) para o celular Android (9 ou superior, ARM64).
 2. Abra o arquivo e permita "instalar apps desta fonte" quando o Android pedir.
 3. Abra o Virgil. Em **Configurações → Tradução**, baixe o modelo recomendado para o seu aparelho
    (TranslateGemma 4B, 2,49 GB, para 6 GB de RAM ou mais; Hy-MT2 1.8B, 1,13 GB, para 4 GB). Por
@@ -74,12 +80,21 @@ O que já funciona de verdade nesta versão:
    SHA-256. Sem internet no aparelho, copie o arquivo `.gguf` para ele e use
    **Instalar a partir de arquivo**.
 
-> O APK desta versão é assinado com a chave de depuração. Para distribuir, gere uma keystore
-> própria e configure `signingConfigs` em `app/build.gradle.kts`.
+### Chave de assinatura
+
+O Android só instala uma atualização por cima se ela tiver a mesma assinatura. A chave fica **fora do repositório**. Informe-a em
+`local.properties` (que não vai para o Git) ou nas variáveis `VIRGIL_KEYSTORE` e `VIRGIL_KEYSTORE_PASSWORD`:
+
+```
+virgil.keystore=/caminho/virgil-release.jks
+virgil.keystore.password=...
+```
+
+Sem ela o APK sai com a chave de depuração da máquina e não atualiza uma instalação assinada com a chave própria.
 
 ## Como usar
 
-- **Importar:** Biblioteca → **+** → escolha um EPUB ou TXT. O livro aparece com capa (ou capa
+- **Importar:** Biblioteca → **+** → escolha um ou vários EPUB ou TXT, ou use **Abrir com** / **Compartilhar** em outro app. O livro aparece com capa (ou capa
   tipográfica) e, em segundo plano, recebe a estimativa de dificuldade.
 - **Ler:** toque na capa. Toque no centro da página para mostrar/ocultar os controles (sumário,
   marcadores, capítulos, **Aa** para fonte, tamanho, entrelinha, margens, alinhamento e tema).
@@ -98,16 +113,13 @@ O que já funciona de verdade nesta versão:
 
 Detalhes e justificativas em [docs/entrega.md](docs/entrega.md).
 
-- Medições no celular (latência, memória, bateria, partida a frio do modelo) — não há aparelho
-  neste ambiente de desenvolvimento.
-- Voz neural offline: avaliada e não integrada (licença GPL do espeak-ng; ver ADR-0007).
+- Medições num celular ARM (latência, memória, bateria): só houve emulador neste ambiente, que não roda a tradução.
 - IPA: inglês 94% das palavras dos livros testados; alemão 75%, português 69% (formas flexionadas).
-- Modo paginado (o leitor usa rolagem por capítulo); notas de rodapé não abrem em pop-up.
 - Tradução da frase de contexto ao salvar uma palavra (a ficha guarda a frase original).
-- Exportação/backup manual do vocabulário; keystore de release.
 
 ## Documentação
 
+- [Relatório da versão 1.5](docs/entrega-1.5.0.md)
 - [Relatório da versão 0.3](docs/entrega-0.3.md) — dicionários do Kindle importáveis ([ADR-0008](docs/adr/0008-dicionarios-kindle.md))
 - [Relatório da versão 0.6](docs/entrega-0.6.md) — áudio de capítulo, modelos gerenciáveis, tradução da palavra em contexto ([ADR-0010](docs/adr/0010-audio-ia.md))
 - [Relatório da versão 0.5](docs/entrega-0.5.md) — modos de leitura, marcas e tradução no texto ([ADR-0009](docs/adr/0009-modo-pagina.md))
@@ -133,11 +145,19 @@ Requisitos: JDK 21, Android SDK com `platforms;android-37.2` e `build-tools;36.0
 git submodule update --init --depth 1      # llama.cpp (third_party/llama.cpp)
 echo "sdk.dir=/caminho/para/android-sdk" > local.properties
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease        # APK minificado (assinado com a chave de debug até haver keystore própria)
+./gradlew assembleRelease        # APK minificado (ver "Chave de assinatura")
 ./gradlew test                   # testes unitários, de banco (Robolectric) e capturas de tela (Roborazzi)
 ```
 
 Capturas de tela geradas pelos testes ficam em `app/build/outputs/roborazzi/`.
+
+Os testes acima rodam na JVM do computador, que aceita coisas que o Android recusa. Antes de publicar uma versão:
+
+```bash
+python3 tools/verificar-api.py          # chamadas que não existem no Android 9 (depois de compilar)
+python3 tools/verificar-regex.py        # expressões regulares que o motor do Android recusa
+python3 tools/testes-no-aparelho.py     # os testes unitários rodando num Android ligado ao adb (--abi x86_64 em emulador)
+```
 
 Testes com o modelo real (opcionais, rodam na JVM do computador):
 
@@ -155,7 +175,7 @@ app/                 Application, MainActivity, navegação, AppContainer (inje�
 build-logic/         Convention plugins do Gradle
 core/model           Tipos de domínio (Kotlin puro)
 core/designsystem    Cores, tipografia (Literata, Source Serif 4, EB Garamond, Inter), componentes
-core/database        Room: 15 entidades, DAOs, esquema exportado em core/database/schemas
+core/database        Room: entidades, DAOs, esquema exportado em core/database/schemas
 core/datastore       Preferências
 core/data            Repositórios
 engine/speech        Voz do Android e léxicos IPA (assets/ipa)
@@ -169,6 +189,7 @@ docs/                Arquitetura, ADRs, benchmark, design, licenças das fontes
 ## Privacidade
 
 Livros, palavras, traduções, revisões, estatísticas e preferências ficam no armazenamento privado do
-app. O Virgil não tem servidor, não coleta telemetria e não envia trechos de livros a lugar nenhum.
+app. O Virgil não tem servidor, não coleta telemetria e não envia trechos de livros a lugar nenhum. O cliente de telemetria que vem dentro do ONNX Runtime (vozes
+neurais) é retirado do pacote; um teste falha se ele voltar.
 O backup automático do Android (se o usuário o ativar no sistema) inclui banco e preferências e
 exclui livros e o modelo.
