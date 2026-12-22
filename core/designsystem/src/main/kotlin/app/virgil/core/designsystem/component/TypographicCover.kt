@@ -80,12 +80,14 @@ fun TypographicCover(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val measurer = rememberTextMeasurer()
                 val widthPx = constraints.maxWidth
-                val fitted = remember(title, widthPx, compact) {
+                // a capa é uma ilustração de tamanho fixo: o título não cresce com a letra do sistema (o nome do livro ao lado cresce)
+                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val fitted = remember(title, widthPx, compact, scale) {
                     fun style(size: Float) = TextStyle(
                         fontFamily = VirgilFonts.Literata,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = size.sp,
-                        lineHeight = (size * 1.25f).sp,
+                        fontSize = (size / scale).sp,
+                        lineHeight = (size * 1.25f / scale).sp,
                         textAlign = TextAlign.Center,
                     )
                     val words = title.split(Regex("\\s+")).filter { it.isNotEmpty() }

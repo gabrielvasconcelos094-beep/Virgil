@@ -72,4 +72,4 @@ A cópia de segurança existe desde a 1.4.0. Em uma versão anterior, instale an
 
 ## APK
 
-`dist/Virgil-1.5.0.apk` (não versionado), versionCode 23, 31 MB. SHA-256 `6bbbb1efc3050cf7745bf04aed2abc9e572fb0f0c4cf3036ff6b8f6745e559ac`. Certificado `CN=Virgil`, SHA-256 `718a6e98293cdaa4af6d2c7678521cc628b886e433f969913a13f9027ef18546`.
+`dist/Virgil-1.5.0.apk` (não versionado), versionCode 23, 31 MB. SHA-256 `4fd96366c5a4d15e0c09e14ee2531e20a94481cc730c61605b83a9d844079469`. Certificado `CN=Virgil`, SHA-256 `718a6e98293cdaa4af6d2c7678521cc628b886e433f969913a13f9027ef18546`.
