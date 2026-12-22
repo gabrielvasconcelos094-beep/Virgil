@@ -69,7 +69,7 @@ fun TypographicCover(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(start = if (compact) 14.dp else 22.dp, end = if (compact) 8.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = if (compact) 10.dp else 22.dp, end = if (compact) 6.dp else 14.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -90,7 +90,7 @@ fun TypographicCover(
                     )
                     val words = title.split(Regex("\\s+")).filter { it.isNotEmpty() }
                     var size = baseSize
-                    val minSize = baseSize * 0.6f
+                    val minSize = baseSize * 0.5f
                     while (size > minSize) {
                         val st = style(size)
                         val longest = words.maxOfOrNull { measurer.measure(it, st, softWrap = false).size.width } ?: 0

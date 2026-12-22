@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import app.virgil.core.designsystem.component.QuietChip
-import app.virgil.core.designsystem.component.SectionLabel
 import app.virgil.core.designsystem.theme.ForeignTermStyle
 import app.virgil.core.designsystem.theme.Spacing
 import app.virgil.core.designsystem.theme.Virgil
@@ -89,9 +89,13 @@ internal fun EntrySheet(
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(e.id) { editing = false }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Virgil.colors.surface) {
+    // Sempre aberta por inteiro e acima do teclado: meio aberta, o teclado cobria o campo que estava sendo escrito.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = Virgil.colors.surface,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).navigationBarsPadding().padding(bottom = Spacing.xl),
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).navigationBarsPadding().padding(bottom = Spacing.xl),
         ) {
             Text(e.language.displayNamePt, style = MaterialTheme.typography.labelSmall, color = Virgil.colors.secondaryInk)
             Spacer(Modifier.height(Spacing.xs))
@@ -107,6 +111,11 @@ internal fun EntrySheet(
                 OutlinedTextField(translation, { translation = it }, label = { Text("Tradução") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(lemma, { lemma = it }, label = { Text("Lema") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(note, { note = it }, label = { Text("Observações") }, modifier = Modifier.fillMaxWidth())
+                // logo abaixo dos campos, para não ser preciso fechar o teclado e procurar
+                Row(Modifier.padding(top = Spacing.xs)) {
+                    TextButton(onClick = { onSave(e.id, translation, lemma, note); editing = false }, enabled = translation.isNotBlank()) { Text("Salvar") }
+                    TextButton(onClick = { editing = false }) { Text("Cancelar") }
+                }
             } else {
                 Text(
                     e.translation.ifBlank { "Sem tradução — toque em Editar para acrescentar" },
@@ -117,7 +126,7 @@ internal fun EntrySheet(
 
             e.contextSentence?.let { s ->
                 Spacer(Modifier.height(Spacing.lg))
-                SectionLabel("No livro", Modifier.padding(start = 0.dp))
+                Text("No livro", style = MaterialTheme.typography.titleSmall, color = Virgil.colors.secondaryInk, modifier = Modifier.padding(vertical = Spacing.sm))
                 Text(s, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VirgilFonts.Literata, fontStyle = FontStyle.Italic), color = Virgil.colors.textPrimary)
                 e.contextTranslation?.let {
                     Spacer(Modifier.height(Spacing.xs))
@@ -126,14 +135,14 @@ internal fun EntrySheet(
             }
             if (!editing && !e.note.isNullOrBlank()) {
                 Spacer(Modifier.height(Spacing.lg))
-                SectionLabel("Observações", Modifier.padding(start = 0.dp))
+                Text("Observações", style = MaterialTheme.typography.titleSmall, color = Virgil.colors.secondaryInk, modifier = Modifier.padding(vertical = Spacing.sm))
                 Text(e.note!!, style = MaterialTheme.typography.bodyMedium, color = Virgil.colors.textPrimary)
             }
             Spacer(Modifier.height(Spacing.lg))
             val origin = buildList {
                 e.bookTitle?.let { add(it) }
                 e.chapterIndex?.let { add("capítulo ${it + 1}") }
-                add(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt)))
+                add(DateFormat.getDateInstance(DateFormat.MEDIUM, app.virgil.core.model.PtFormat.locale).format(Date(e.createdAt)))
                 if (e.lookupCount > 1) add("${e.lookupCount} consultas")
             }.joinToString(" · ")
             Text(origin, style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary)
@@ -144,12 +153,11 @@ internal fun EntrySheet(
                 }
             }
             Spacer(Modifier.height(Spacing.md))
-            Row {
-                if (editing) {
-                    TextButton(onClick = { onSave(e.id, translation, lemma, note); editing = false }, enabled = translation.isNotBlank()) { Text("Salvar") }
-                    TextButton(onClick = { editing = false }) { Text("Cancelar") }
-                } else {
-                    TextButton(onClick = { editing = true }) { Text("Editar") }
+            if (!editing) {
+                Row {
+                    TextButton(
+                        onClick = { translation = e.translation; lemma = e.lemma.orEmpty(); note = e.note.orEmpty(); editing = true },
+                    ) { Text("Editar") }
                     val book = e.bookId; val chapter = e.chapterIndex
                     if (onOpenInBook != null && book != null && chapter != null && e.bookTitle != null) {
                         TextButton(onClick = { onOpenInBook(book, chapter, e.charOffset ?: 0) }) { Text("Ver no livro") }

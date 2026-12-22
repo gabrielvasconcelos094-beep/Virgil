@@ -168,12 +168,13 @@ fun ReviewRoute(repo: ReviewRepository, preferences: PreferencesRepository, pron
     val now = remember(ui) { System.currentTimeMillis() }
     val due by remember(repo, ui) { repo.dueCount(now) }.collectAsStateWithLifecycle(initialValue = 0)
     val today by remember(repo, ui) { repo.reviewsSince(ReviewRepository.startOfDay(now)) }.collectAsStateWithLifecycle(initialValue = 0)
+    val untranslated by remember(repo) { repo.untranslated }.collectAsStateWithLifecycle(initialValue = 0)
     val prefs by preferences.preferences.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     val p = prefs ?: return
     ReviewScreen(
         ui, due, today, onStart = { vm.start() }, onReveal = vm::reveal, onRate = vm::rate, onKnown = vm::markKnown, onClose = { pronouncer?.stop(); vm.close() },
-        mode = p.reviewMode, newPerDay = p.newWordsPerDay, pronouncer = pronouncer, onUndo = vm::undo,
+        mode = p.reviewMode, newPerDay = p.newWordsPerDay, pronouncer = pronouncer, onUndo = vm::undo, untranslated = untranslated,
         onMode = { m -> scope.launch { preferences.update { setReviewMode(m) } } },
         onNewPerDay = { n -> scope.launch { preferences.update { setNewWordsPerDay(n) } } },
     )
@@ -195,6 +196,7 @@ fun ReviewScreen(
     onUndo: () -> Unit = {},
     onMode: (ReviewMode) -> Unit = {},
     onNewPerDay: (Int) -> Unit = {},
+    untranslated: Int = 0,
 ) {
     when (ui) {
         ReviewUi.Idle -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -223,6 +225,14 @@ fun ReviewScreen(
                     title = if (reviewedToday > 0) "Revisão em dia" else "Nada pendente",
                     message = if (reviewedToday > 0) "Você revisou $reviewedToday ${if (reviewedToday == 1) "palavra" else "palavras"} hoje. As próximas voltam quando for a hora."
                     else "As palavras que você consultar nos livros voltarão aqui em intervalos espaçados, sempre com a frase em que apareceram.",
+                )
+            }
+            if (untranslated > 0) {
+                Text(
+                    if (untranslated == 1) "Uma palavra do seu vocabulário está sem tradução. Escreva a tradução na ficha dela, em Vocabulário, para ela entrar na revisão."
+                    else "$untranslated palavras do seu vocabulário estão sem tradução. Escreva a tradução na ficha de cada uma, em Vocabulário, para elas entrarem na revisão.",
+                    style = MaterialTheme.typography.bodySmall, color = Virgil.colors.textSecondary,
+                    modifier = Modifier.padding(start = Spacing.screen, end = Spacing.screen, top = Spacing.xl),
                 )
             }
             Column(Modifier.padding(top = Spacing.xl, bottom = Spacing.xxl)) {

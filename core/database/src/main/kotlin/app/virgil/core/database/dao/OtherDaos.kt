@@ -84,6 +84,10 @@ interface ReviewDao {
     )
     suspend fun newItems(limit: Int): List<ReviewItemRow>
 
+    /** Palavras em estudo que não entram na revisão por não terem tradução. */
+    @Query("SELECT COUNT(*) FROM vocabulary WHERE state IN ('New', 'Learning') AND translation = ''")
+    fun observeUntranslated(): Flow<Int>
+
     /** Revisões por dia (para o gráfico de progresso). */
     @Query("SELECT (reviewed_at + :tzOffsetMs) / 86400000 AS day, COUNT(*) AS ms FROM review_logs WHERE reviewed_at >= :since GROUP BY day ORDER BY day")
     fun observeDailyReviews(since: Long, tzOffsetMs: Long): Flow<List<DailyReading>>

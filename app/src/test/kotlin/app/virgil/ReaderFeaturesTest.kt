@@ -192,10 +192,10 @@ class ReaderFeaturesTest {
         tapChar(noted, noted.indexOf("1"))
         waitText("Abrir a página da nota")
         compose.onNodeWithText("Abrir a página da nota").performClick()
-        waitText("Voltar aos 0%")
-        compose.onNodeWithText("Voltar aos 0%").performClick()
+        waitText("Voltar ao começo")
+        compose.onNodeWithText("Voltar ao começo").performClick()
         waitText(noted)
-        waitGone("Voltar aos")
+        waitGone("Voltar ao começo")
     }
 
     @Test fun buscarNoLivroPercorrerOcorrenciasEVoltar() {
@@ -212,7 +212,7 @@ class ReaderFeaturesTest {
         shot("busca-no-texto")
         compose.onNodeWithContentDescription("Próxima ocorrência").performClick()
         waitText("2 de 2")
-        compose.onNodeWithText("Voltar aos 0%").performClick()
+        compose.onNodeWithText("Voltar ao começo").performClick()
         waitText(noted)
         waitGone("2 de 2")
     }

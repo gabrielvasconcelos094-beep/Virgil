@@ -275,6 +275,9 @@ class ReviewRepository(
         newPerDay,
     ) { due, available, today, limit -> due + minOf(available, (limit - today).coerceAtLeast(0)) }
 
+    /** Palavras em estudo sem tradução: ficam fora da revisão até terem uma. */
+    val untranslated: Flow<Int> get() = db.reviews().observeUntranslated()
+
     suspend fun sessionQueue(limit: Int = 100): List<ReviewItem> {
         val now = clock()
         val today = db.reviews().observeNewStudiedSince(startOfDay(now)).first()

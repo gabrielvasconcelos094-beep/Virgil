@@ -33,6 +33,7 @@ class ReviewRepositoryTest {
         assertThat(repo.dueCount(now).first()).isEqualTo(3)
         val queue = repo.sessionQueue()
         assertThat(queue.map { it.term }).containsExactly("scarcely", "bright", "witnessed").inOrder()
+        assertThat(repo.untranslated.first()).isEqualTo(1)
     }
 
     @Test fun `bom agenda para dias depois e esqueci volta na sessao`() = runTest {

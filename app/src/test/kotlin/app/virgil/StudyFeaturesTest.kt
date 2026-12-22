@@ -113,6 +113,14 @@ class StudyFeaturesTest {
         assertThat(runBlocking { db.reviews().observeReviewCount().first() }).isEqualTo(0)
     }
 
+    @Test fun palavraSemTraducaoExplicaPorQueNaoEstaNaRevisao() {
+        word("ladder", "", "He carried a ladder.")
+        show { ReviewRoute(ReviewRepository(db), prefs) }
+        waitText("Uma palavra do seu vocabulário está sem tradução")
+        assertThat(has("Nada pendente")).isTrue()
+        shot("revisao-sem-traducao")
+    }
+
     @Test fun caderno() {
         val entries = listOf(
             NotebookEntry(1, 1, "The Lamplighter", "Test Author", 0, "The Harbour", 20, "He carried a lantern, a ladder and a slender hope of supper.", "slender hope: esperança magra", HighlightColor.Blue, 0),

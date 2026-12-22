@@ -115,7 +115,8 @@ internal fun JumpBar(returnTo: ReturnPoint?, search: SearchUi, onReturn: () -> U
         if (returnTo != null) TextButton(onClick = onReturn, modifier = Modifier.heightIn(min = 48.dp)) {
             Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp))
             Spacer(Modifier.size(Spacing.sm))
-            Text("Voltar aos ${(returnTo.progress * 100).toInt()}%")
+            val percent = (returnTo.progress * 100).toInt()
+            Text(if (percent == 0) "Voltar ao começo" else "Voltar aos $percent%")
         }
         if (hit != null && search.hits.isNotEmpty()) {
             IconButton(onClick = { onHit(hit - 1) }, enabled = hit > 0) { Icon(Icons.Outlined.KeyboardArrowUp, "Ocorrência anterior") }

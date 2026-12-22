@@ -40,6 +40,16 @@ class AppSmokeTest {
         throw e
     }
 
+    /** Arquivo mandado por outro app com o leitor em outra aba: a biblioteca aparece, porque é ela que mostra o andamento e os erros. */
+    @Test fun livroRecebidoLevaABiblioteca() {
+        waitText("Sua estante está vazia")
+        compose.onNodeWithText("Vocabulário").performClick()
+        waitText("Seu vocabulário começa nos livros")
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("content://app.virgil.teste/inexistente.epub"))
+        compose.runOnUiThread { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, intent) }
+        waitText("Sua estante está vazia")
+    }
+
     @Test fun navegaPelasAreasPrincipais() {
         waitText("Sua estante está vazia")
         compose.onNodeWithText("Vocabulário").performClick()

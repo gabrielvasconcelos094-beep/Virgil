@@ -10,7 +10,9 @@ O Java do computador aceita métodos e expressões regulares que o Android recus
 2. **Importar um dicionário em EPUB falhava em qualquer Android** (outra expressão recusada). Dicionários do Kindle (MOBI) não eram afetados.
 3. **Importar livros EPUB falhava no Android 9, 10, 11 e 12.** O app usava um método que só existe do Android 13 em diante.
 4. **O app carregava um cliente de telemetria da Microsoft.** A biblioteca das vozes neurais (ONNX Runtime 1.29), presente desde a 0.6, liga sozinha, a cada abertura do app, um componente que lê o identificador do aparelho, o idioma e o tipo de rede e prepara o envio de dados de uso dela. Isso contrariava a promessa do Virgil. O componente saiu do pacote, e o envio está desligado também na biblioteca. Um teste falha se ele voltar. *Não capturei o tráfego das versões anteriores: sei o que o código faz, não o que chegou a ser enviado. Nada no código lê seus livros ou suas palavras para esse envio.*
-5. **O app não declarava que usa o mecanismo de voz**, exigência do Android 11 em diante para enxergar a voz instalada em alguns aparelhos.
+5. **O app não declarava que procura o mecanismo de voz**, como o Android pede a partir da versão 11. Não sei se isso chegou a afetar o seu aparelho.
+6. **Depois de restaurar uma cópia, o app fechava e não reabria.** O texto diz "Restaurar e reiniciar", mas o reinício se perdia. Os dados estavam certos ao abrir à mão. Corrigido e repetido cinco vezes no emulador, sem falhar.
+7. **Editar uma palavra do vocabulário era quase impossível:** o teclado cobria o campo, e "Salvar" ficava fora de alcance. A ficha agora abre inteira, acima do teclado. Cancelar também descarta de fato o que foi escrito.
 
 Para isso não se repetir, `tools/` ganhou três conferências: chamadas que não existem na versão mínima do Android, expressões regulares que o motor do Android recusa e os testes unitários rodando dentro do Android.
 
@@ -19,6 +21,8 @@ Para isso não se repetir, `tools/` ganhou três conferências: chamadas que nã
 - **As ilustrações dos livros nunca apareciam**, em nenhuma versão: o caminho da imagem ignorava a pasta do livro.
 - **O texto lido por sessão era inflado.** Abrir um livro na metade somava a metade inteira como lida.
 - **Em telas de até 393 dp** (comuns) o botão "Ouvir" do cartão saía com uma letra por linha, e "Copiar" ficava fora da tela. Conferido agora em 360 dp com letra 30% maior.
+- Palavras sem tradução ficavam fora da revisão sem explicação; a tela Revisar agora diz quantas são e o que fazer.
+- Um arquivo mandado por outro app com o Virgil em outra aba falhava em silêncio; agora ele leva à Biblioteca, onde aparecem o andamento e o motivo.
 - Remover um dicionário deixava para trás um arquivo auxiliar.
 - Um modelo de tradução presente no aparelho, mas ausente do banco restaurado de uma cópia, volta a valer depois de conferido, sem novo download.
 
@@ -41,4 +45,31 @@ Para isso não se repetir, `tools/` ganhou três conferências: chamadas que nã
 
 O cartão da palavra e as marcações do dicionário continuam como estavam. Destaques, notas e as novas preferências entram na cópia de segurança.
 
-@@TESTES@@
+## O que foi conferido, e onde
+
+- **No computador:** suíte completa, **400 testes, 0 falhas**, 18 ignorados porque dependem dos seus arquivos reais ou dos modelos baixados.
+- **Conferências novas:** nenhuma chamada sem proteção que falte no Android 9; 113 expressões regulares, nenhuma recusada pelo motor do Android.
+- **No Android 11 (emulador), os testes unitários dos módulos:** dados, banco, análise, livros, dicionários, tradução e áudio. Único que não passou: um livro de 4 milhões de caracteres, que estourou o tempo no processador emulado.
+- **No Android 11 (emulador), a versão final minificada, tela a tela:** exportar uma cópia na 1.4.0, desinstalar, instalar a 1.5.0 e restaurar; desfazer a restauração; abrir um EPUB vindo de outro app e pelo seletor; arquivo inválido; destacar, anotar e abrir pelo Caderno; buscar; salvar e editar uma palavra; revisar com lacuna e desfazer; modo Página.
+
+## O que não foi conferido
+
+- **Nenhum celular de verdade.** O emulador não tem processador ARM de 64 bits, então a tradução local não rodou nele, e não tinha voz instalada, então nenhum som foi ouvido.
+- O APK entregue é o ARM de 64 bits; o que rodou no emulador é a mesma versão compilada para x86. Depois dela só mudaram o texto "Voltar ao começo", a data e um título na ficha da palavra e o tamanho do título nas capas pequenas.
+- Vários arquivos compartilhados de uma vez por outro app (só a leitura do pedido está coberta por teste).
+- A cópia da 1.4.0 usada no teste tinha uma palavra e nenhum livro, dicionário ou modelo.
+
+## Instalação: leia antes
+
+As versões até a 1.4.0 foram assinadas com uma chave que se perdeu. O Android não instala a 1.5.0 por cima delas:
+
+1. No Virgil atual: **Configurações › Cópia de segurança › Exportar meus dados**, com os dicionários ligados. Guarde o arquivo fora do app.
+2. Em **Modelos e armazenamento**, exporte os modelos, as vozes e os áudios que quiser manter.
+3. Desinstale o Virgil. **Isso apaga o que estiver nele.**
+4. Instale a 1.5.0 e use **Restaurar de um arquivo**.
+
+A cópia de segurança existe desde a 1.4.0. Em uma versão anterior, instale antes a 1.4.0. Da 1.5.0 em diante, as atualizações instalam por cima, desde que a mesma chave seja usada (ver o README).
+
+## APK
+
+`dist/Virgil-1.5.0.apk` (não versionado), versionCode 23, 31 MB. SHA-256 `6bbbb1efc3050cf7745bf04aed2abc9e572fb0f0c4cf3036ff6b8f6745e559ac`. Certificado `CN=Virgil`, SHA-256 `718a6e98293cdaa4af6d2c7678521cc628b886e433f969913a13f9027ef18546`.
